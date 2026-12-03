@@ -1,5 +1,6 @@
 // Configuração da IA local (Ollama), em <dataDir>/ia-local.json:
-//   { "url": "http://127.0.0.1:11434", "modelo": "qwen3:4b", "contexto": 8192, "pensar": false }
+//   { "url": "http://127.0.0.1:11434", "modelo": "qwen3:4b", "contexto": 8192, "pensar": false,
+//     "protecao": false, "visao": false }
 // Arquivo ausente ou inválido = o padrão. Gravado de uma vez (arquivo .tmp + rename). Vale para os próximos agentes
 // e para o próximo passo dos que já estão rodando (o modelo de um agente fica o que ele começou).
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -16,12 +17,16 @@ export interface LocalConfig {
   contexto: number;
   /** Deixar o modelo "pensar" antes de responder (qwen3 e parecidos). Mais lento na CPU. */
   pensar: boolean;
+  /** Proteção contra loop: a mesma ação repetida ou erros seguidos param o turno. Desligada por padrão. */
+  protecao: boolean;
+  /** O modelo vê imagens (ver_tela e fotos das ferramentas). Só para modelos com visão. Desligado por padrão. */
+  visao: boolean;
 }
 
 export const DEFAULT_URL = 'http://127.0.0.1:11434';
 export const MIN_CONTEXT = 2_048;
 export const MAX_CONTEXT = 131_072;
-export const DEFAULT_CONFIG: LocalConfig = { url: DEFAULT_URL, modelo: '', contexto: 8_192, pensar: false };
+export const DEFAULT_CONFIG: LocalConfig = { url: DEFAULT_URL, modelo: '', contexto: 8_192, pensar: false, protecao: false, visao: false };
 const MODEL_RE = /^[A-Za-z0-9._:/-]{1,200}$/;
 
 export class InvalidLocalConfig extends Error {}
@@ -68,6 +73,14 @@ export function mergeLocalConfig(cur: LocalConfig, raw: unknown): LocalConfig {
   if (r.pensar !== undefined) {
     if (typeof r.pensar !== 'boolean') throw new InvalidLocalConfig(tr('pensar é verdadeiro ou falso'));
     next.pensar = r.pensar;
+  }
+  if (r.protecao !== undefined) {
+    if (typeof r.protecao !== 'boolean') throw new InvalidLocalConfig(tr('proteção é verdadeiro ou falso'));
+    next.protecao = r.protecao;
+  }
+  if (r.visao !== undefined) {
+    if (typeof r.visao !== 'boolean') throw new InvalidLocalConfig(tr('visão é verdadeiro ou falso'));
+    next.visao = r.visao;
   }
   return next;
 }

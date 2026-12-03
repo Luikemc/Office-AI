@@ -252,6 +252,9 @@ export class LocalSource implements AgentSource {
         return { url: c.url, contextTokens: c.contexto, think: c.pensar };
       },
       approve: this.opts.approve?.(sessionId) ?? deny,
+      // Valem para o agente desde o começo (como o modelo): mudar a chave vale para os próximos.
+      loopGuard: this.opts.config.get().protecao,
+      vision: this.opts.config.get().visao,
       emit: (rec) => this.line(t, rec),
       onBusy: (busy) => this.busy(t, busy),
       now: this.now,

@@ -23,6 +23,8 @@ export interface OllamaMessage {
   tool_calls?: OllamaToolCall[];
   tool_name?: string;
   thinking?: string;
+  /** Imagens em base64 (sem o prefixo data:), para modelos com visão. */
+  images?: string[];
 }
 
 export interface ChatRequest {
@@ -34,6 +36,12 @@ export interface ChatRequest {
   /** Modelos que pensam (qwen3...): false = responde direto (bem mais rápido na CPU). */
   think: boolean;
   signal?: AbortSignal;
+  /** Resposta presa a um formato: 'json' ou um esquema JSON. Sem isto, texto livre (o de sempre). */
+  format?: 'json' | Record<string, unknown>;
+  /** 0 = sempre a mesma resposta para a mesma entrada. Sem isto, o padrão do modelo. */
+  temperature?: number;
+  /** Semente fixa: junto com temperature 0, a mesma entrada dá a mesma saída. */
+  seed?: number;
 }
 
 export interface ChatResult {
@@ -156,7 +164,12 @@ export async function ollamaChat(url: string, req: ChatRequest, onProgress?: (ch
     stream: true,
     think: req.think,
     keep_alive: KEEP_ALIVE,
-    options: { num_ctx: req.contextTokens },
+    ...(req.format !== undefined ? { format: req.format } : {}),
+    options: {
+      num_ctx: req.contextTokens,
+      ...(req.temperature !== undefined ? { temperature: req.temperature } : {}),
+      ...(req.seed !== undefined ? { seed: req.seed } : {}),
+    },
   };
   let res: Response;
   try {
@@ -213,4 +226,57 @@ export async function ollamaChat(url: string, req: ChatRequest, onProgress?: (ch
     }
   }
   return out;
+}
+
+export interface JsonRequest {
+  model: string;
+  /** Instrução fixa (o papel e as regras). */
+  system: string;
+  /** O pedido desta vez (o documento, a pergunta). */
+  prompt: string;
+  /** Esquema JSON da resposta. */
+  schema: Record<string, unknown>;
+  /** Imagens em base64, para modelos com visão. */
+  images?: string[];
+  contextTokens: number;
+  signal?: AbortSignal;
+}
+
+export interface JsonResult<T> {
+  value: T;
+  /** O texto que o modelo devolveu, para o registro. */
+  raw: string;
+  promptTokens: number;
+  outputTokens: number;
+}
+
+/**
+ * Um pedido curto com a resposta presa a um esquema JSON: sem ferramentas, sem pensar, temperatura 0 e semente fixa
+ * (a mesma entrada dá a mesma ficha). Base das etapas da linha de documentos. O esquema garante o formato; quem chama
+ * confere os valores. Lança OllamaError se a resposta não for JSON.
+ */
+export async function ollamaJson<T = unknown>(
+  url: string,
+  req: JsonRequest,
+  chat: (url: string, req: ChatRequest) => Promise<ChatResult> = (u, r) => ollamaChat(u, r),
+): Promise<JsonResult<T>> {
+  const user: OllamaMessage = { role: 'user', content: req.prompt, ...(req.images?.length ? { images: req.images } : {}) };
+  const r = await chat(url, {
+    model: req.model,
+    messages: [{ role: 'system', content: req.system }, user],
+    contextTokens: req.contextTokens,
+    think: false,
+    format: req.schema,
+    temperature: 0,
+    seed: 42,
+    signal: req.signal,
+  });
+  const raw = r.content.trim();
+  let value: T;
+  try {
+    value = JSON.parse(raw) as T;
+  } catch {
+    throw new OllamaError(tr('o modelo não devolveu JSON: {0}', [raw.slice(0, 200)]));
+  }
+  return { value, raw, promptTokens: r.promptTokens, outputTokens: r.outputTokens };
 }

@@ -37,7 +37,7 @@ export interface LocalStatusView {
   error?: string;
   models: Array<{ name: string; size: number; parameters?: string }>;
   ferramentas: LocalToolGroup[];
-  config: { url: string; modelo: string; contexto: number; pensar: boolean };
+  config: { url: string; modelo: string; contexto: number; pensar: boolean; protecao?: boolean; visao?: boolean };
 }
 
 export const TOOL_LABELS: Readonly<Record<LocalToolGroup, string>> = {

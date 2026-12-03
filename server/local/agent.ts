@@ -35,6 +35,9 @@ export const FIELD_DESC_MAX = 80;
  * (ver runTool).
  */
 export const SKIPPED_TOOLS = new Set(['ver_tela']);
+/** Proteção contra loop: a mesma ferramenta com os mesmos argumentos, ou erros seguidos, até este número. */
+export const LOOP_REPEAT_MAX = 3;
+export const LOOP_ERRORS_MAX = 3;
 /** Contexto mínimo com o navegador: as ferramentas dele sozinhas ocupam uns 4 mil tokens. */
 export const BROWSER_MIN_CONTEXT = 16_384;
 
@@ -61,6 +64,15 @@ export interface LocalAgentOptions {
   emit: (rec: Record<string, unknown>) => void;
   /** Começou ou terminou um turno. */
   onBusy: (busy: boolean) => void;
+  /**
+   * Proteção contra loop (desligada por padrão): a mesma chamada repetida ou erros seguidos param o turno com o
+   * motivo, em vez de gastar os MAX_STEPS passos.
+   */
+  loopGuard?: boolean;
+  /** Só estas ferramentas (nomes como o modelo vê). Sem isto, todas as dos grupos escolhidos. */
+  allowTools?: readonly string[];
+  /** Modelo com visão (desligado por padrão): recebe o ver_tela e as imagens que as ferramentas devolvem. */
+  vision?: boolean;
   /** Conversa com o modelo (troca nos testes). */
   chat?: (url: string, req: ChatRequest) => Promise<ChatResult>;
   now?: () => number;
@@ -87,14 +99,18 @@ export function systemPrompt(folder: string, model: string, groups: readonly Too
   return lines.join('\n');
 }
 
-function textOf(r: { content: Array<{ type: string; text?: string }> }): { text: string; images: number } {
+function textOf(r: { content: Array<{ type: string; text?: string; data?: string }> }): { text: string; images: number; data: string[] } {
   let images = 0;
   const parts: string[] = [];
+  const data: string[] = [];
   for (const c of r.content) {
     if (c.type === 'text' && typeof c.text === 'string') parts.push(c.text);
-    else if (c.type === 'image') images++;
+    else if (c.type === 'image') {
+      images++;
+      if (typeof c.data === 'string' && c.data) data.push(c.data);
+    }
   }
-  return { text: parts.join('\n'), images };
+  return { text: parts.join('\n'), images, data };
 }
 
 /** Encurta um texto até a primeira frase que caiba (ou corta no limite). */
@@ -117,6 +133,40 @@ export function compactSchema(v: unknown): unknown {
     else out[k] = compactSchema(x);
   }
   return out;
+}
+
+/** Conta as chamadas de um turno e diz quando o modelo está andando em círculo. */
+export class LoopGuard {
+  private readonly seen = new Map<string, number>();
+  private errors = 0;
+
+  /** Antes de rodar: devolve o motivo para parar, ou undefined. */
+  call(name: string, args: Record<string, unknown>): string | undefined {
+    const key = `${name}\u0000${stableJson(args)}`;
+    const n = (this.seen.get(key) ?? 0) + 1;
+    this.seen.set(key, n);
+    if (n >= LOOP_REPEAT_MAX) return tr('Parei: chamei {0} {1} vezes com os mesmos dados, sem avançar. Diga como seguir.', [name, n]);
+    return undefined;
+  }
+
+  /** Depois de rodar: devolve o motivo para parar, ou undefined. */
+  result(error: boolean): string | undefined {
+    this.errors = error ? this.errors + 1 : 0;
+    if (this.errors >= LOOP_ERRORS_MAX) return tr('Parei: {0} erros seguidos nas ferramentas. Diga como seguir.', [this.errors]);
+    return undefined;
+  }
+}
+
+/** JSON com as chaves em ordem (a mesma chamada dá o mesmo texto). */
+export function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  if (v && typeof v === 'object') {
+    return `{${Object.keys(v as Record<string, unknown>)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stableJson((v as Record<string, unknown>)[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
 }
 
 function cut(s: string, max: number): string {
@@ -197,6 +247,7 @@ export class LocalAgent {
     this.opts.emit({ ...this.base('user'), message: { role: 'user', content: prompt } });
     this.opts.emit({ type: 'last-prompt', lastPrompt: prompt, sessionId: this.opts.sessionId });
     this.messages.push({ role: 'user', content: prompt });
+    const guard = this.opts.loopGuard ? new LoopGuard() : undefined;
     try {
       const tools = await this.loadTools();
       for (let step = 0; step < MAX_STEPS; step++) {
@@ -223,7 +274,15 @@ export class LocalAgent {
           const entry = tools.get(c.function.name);
           const name = entry?.transcriptName ?? c.function.name;
           assistant([{ type: 'tool_use', id: c.id, name, input: this.transcriptInput(entry, c.function.arguments) }], 'tool_use');
-          let result: { text: string; error: boolean };
+          const stuck = guard?.call(c.function.name, c.function.arguments);
+          if (stuck) {
+            // A chamada não roda; a ferramenta pedida fica com o motivo, para a conversa seguir válida.
+            this.opts.emit({ ...this.base('user'), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: c.id, content: stuck, is_error: true }] } });
+            this.messages.push({ role: 'tool', tool_name: c.function.name, content: stuck });
+            this.synthetic(stuck);
+            return;
+          }
+          let result: { text: string; error: boolean; images?: string[] };
           if (!entry) {
             result = { text: tr('ferramenta desconhecida: {0}. As disponíveis: {1}', [c.function.name, [...tools.keys()].join(', ')]), error: true };
           } else {
@@ -235,6 +294,14 @@ export class LocalAgent {
             message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: c.id, content: cut(result.text, RESULT_TO_TRANSCRIPT_MAX), is_error: result.error }] },
           });
           this.messages.push({ role: 'tool', tool_name: c.function.name, content: cut(result.error ? `${tr('Erro')}: ${result.text}` : result.text, RESULT_TO_MODEL_MAX) });
+          if (result.images?.length) {
+            this.messages.push({ role: 'user', content: tr('[imagem devolvida por {0}]', [c.function.name]), images: result.images });
+          }
+          const tooMany = guard?.result(result.error);
+          if (tooMany) {
+            this.synthetic(tooMany);
+            return;
+          }
         }
       }
       this.synthetic(tr('Parei depois de {0} passos neste turno. Mande outra mensagem para continuar.', [MAX_STEPS]));
@@ -278,13 +345,17 @@ export class LocalAgent {
         continue;
       }
       for (const t of list) {
-        if (out.has(t.name) || SKIPPED_TOOLS.has(t.name)) continue;
+        if (out.has(t.name) || (SKIPPED_TOOLS.has(t.name) && !this.opts.vision)) continue;
         out.set(t.name, {
           def: { type: 'function', function: { name: t.name, description: shortText(t.description, TOOL_DESC_MAX), parameters: compactSchema(t.inputSchema) as Record<string, unknown> } },
           group,
           transcriptName: `mcp__${client.spec.name}__${t.name}`,
         });
       }
+    }
+    if (this.opts.allowTools) {
+      const allow = new Set(this.opts.allowTools);
+      for (const name of [...out.keys()]) if (!allow.has(name)) out.delete(name);
     }
     this.tools = out;
     return out;
@@ -300,7 +371,7 @@ export class LocalAgent {
     return args;
   }
 
-  private async runTool(entry: ToolEntry, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<{ text: string; error: boolean }> {
+  private async runTool(entry: ToolEntry, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<{ text: string; error: boolean; images?: string[] }> {
     try {
       if (entry.group === 'arquivos') {
         if (name === 'listar_arquivos') return { text: listFiles(this.opts.folder, args), error: false };
@@ -310,7 +381,8 @@ export class LocalAgent {
       }
       const client = this.opts.mcp[entry.group]!;
       const r = await client.call(name, args);
-      const { text, images } = textOf(r);
+      const { text, images, data } = textOf(r);
+      if (this.opts.vision && data.length) return { text: text || tr('(sem texto)'), error: r.isError, images: data };
       const note = images ? `\n${tr('[{0} imagem(ns) que este modelo não vê]', [images])}` : '';
       return { text: (text || tr('(sem texto)')) + note, error: r.isError };
     } catch (err) {
@@ -324,6 +396,14 @@ export class LocalAgent {
    */
   private fit(contextTokens: number, toolChars: number): void {
     const budget = contextTokens * (1 - ANSWER_RESERVE) * CHARS_PER_TOKEN - toolChars;
+    // Só a imagem mais recente segue para o modelo: as antigas pesam muito no contexto.
+    let lastImage = -1;
+    this.messages.forEach((m, i) => {
+      if (m.images?.length) lastImage = i;
+    });
+    this.messages.forEach((m, i) => {
+      if (m.images && i !== lastImage) delete m.images;
+    });
     const size = () => this.messages.reduce((n, m) => n + m.content.length + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0) + 16, 0);
     for (let i = 1; i < this.messages.length - 1 && size() > budget; i++) {
       const m = this.messages[i];

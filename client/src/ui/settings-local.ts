@@ -18,6 +18,8 @@ export class LocalSettingsGroup {
   private readonly model: HTMLSelectElement;
   private readonly ctxSeg: ReturnType<typeof segmented<Ctx>>;
   private readonly think: ReturnType<typeof switchRow>;
+  private readonly guard: ReturnType<typeof switchRow>;
+  private readonly vision: ReturnType<typeof switchRow>;
   private readonly status: HTMLElement;
   private st?: LocalStatusView;
   private loading = false;
@@ -41,6 +43,16 @@ export class LocalSettingsGroup {
     );
     this.ctxSeg.row.append(h('span', { class: 'ui-set__hint', text: tr('Mais contexto usa mais memória. Agentes com o navegador usam no mínimo 16k; com 8 GB de RAM, 8k é o confortável para o resto.') }));
     this.think = switchRow(tr('Pensar antes de responder'), tr('Modelos como o qwen3 raciocinam antes; responde melhor, mas bem mais devagar na CPU.'), () => void this.save({ pensar: !this.st?.config.pensar }));
+    this.guard = switchRow(
+      tr('Proteção contra loop'),
+      tr('Para o agente quando ele repete a mesma ação 3 vezes ou erra 3 vezes seguidas, em vez de seguir tentando. Vale para os agentes novos.'),
+      () => void this.save({ protecao: !this.st?.config.protecao }),
+    );
+    this.vision = switchRow(
+      tr('O modelo vê imagens'),
+      tr('Só para modelos com visão (ex.: qwen2.5vl, gemma3): ele recebe a foto da tela do navegador. Vale para os agentes novos.'),
+      () => void this.save({ visao: !this.st?.config.visao }),
+    );
     this.status = h('p', { class: 'ui-set__hint', role: 'status', attrs: { 'aria-live': 'polite' } });
     this.el = h(
       'div',
@@ -51,6 +63,8 @@ export class LocalSettingsGroup {
       h('div', { class: 'ui-set ui-set--stack' }, h('span', { class: 'ui-set__label', text: tr('Modelo padrão dos agentes novos') }), this.model),
       this.ctxSeg.row,
       this.think.row,
+      this.guard.row,
+      this.vision.row,
       this.status,
     );
   }
@@ -86,6 +100,8 @@ export class LocalSettingsGroup {
     const c = String(st.config.contexto) as Ctx;
     this.ctxSeg.set(CONTEXTS.includes(c) ? c : '8192');
     setAttr(this.think.btn, 'aria-checked', String(st.config.pensar));
+    setAttr(this.guard.btn, 'aria-checked', String(st.config.protecao === true));
+    setAttr(this.vision.btn, 'aria-checked', String(st.config.visao === true));
   }
 
   private async load(): Promise<void> {
