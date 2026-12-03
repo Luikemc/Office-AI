@@ -7,9 +7,21 @@
 // - Migrações numeradas (MIGRATIONS): cada uma roda uma vez, dentro de uma transação, e a versão fica em
 //   `PRAGMA user_version`. Nunca mude uma migração que já existe: acrescente a próxima.
 // - Arquivo com modo 600 (só o dono lê): tem os hashes das senhas.
+//
+// O node:sqlite é carregado só aqui dentro (createRequire), não no import: num Node sem ele, quem importa este arquivo
+// continua funcionando e só openDatabase falha (o servidor segue sem o banco).
 import { chmodSync, mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
+
+function loadSqlite(): typeof import('node:sqlite') {
+  try {
+    return createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
+  } catch {
+    throw new Error(`este Node (${process.version}) não tem o SQLite embutido; use o Node 22.13 ou mais novo (o projeto usa o 24)`);
+  }
+}
 
 export const DB_NAME = 'escritorio.db';
 
@@ -53,6 +65,7 @@ export interface Database {
 
 export function openDatabase(path: string): Database {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+  const { DatabaseSync } = loadSqlite();
   const db = new DatabaseSync(path);
   db.exec('PRAGMA busy_timeout = 5000');
   db.exec('PRAGMA foreign_keys = ON');
