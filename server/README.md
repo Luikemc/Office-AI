@@ -279,7 +279,7 @@ e repassa para `POST /api/browser/<ferramenta>` com `{sessionId, ...}`:
 | `ler` | `{tabId, parte?}` | `{ok, aba, texto}` |
 | `rolar` | `{tabId, direcao?: baixo\|cima, ref?, quanto?: pagina\|metade}` | `{ok, aba, texto}` |
 | `clicar` | `{tabId, ref, elemento}` | `{ok, aba, texto}` |
-| `clicar_ponto` | `{tabId, x, y, elemento?}` (pixel da foto do `ver_tela`, 0,0 no canto superior esquerdo, viewport 1280×800; a trava lê o rótulo) | `{ok, aba, texto}` |
+| `clicar_ponto` | `{tabId, x, y, elemento?}` (pixel da foto do `ver_tela`, 0,0 no canto superior esquerdo, viewport 1600×1000; a trava lê o rótulo) | `{ok, aba, texto}` |
 | `digitar` | `{tabId, ref, texto, enviar?, elemento?}` | `{ok, aba, texto}` |
 | `tecla` | `{tabId, tecla, ref?, elemento?}` (nomes do Playwright: `Enter`, `Tab`, `ArrowDown`, `Control+a`...) | `{ok, aba, texto}` |
 | `selecionar` | `{tabId, ref, valores: string[], elemento?}` (texto ou valor da opção de um `<select>` nativo) | `{ok, aba, texto}` |
@@ -306,8 +306,8 @@ espera do Playwright (visível, estável, não coberto) e depois espera a págin
 1,5 s); `digitar` usa `fill` e, com `enviar`, aperta Enter na mesma operação, inclusive em campo `type=password`. `rolar` rola a página (ou o painel com rolagem própria em volta de
 `ref`) e diz se chegou ao fim; `passar_mouse` abre menus de passar o mouse; `selecionar` usa `selectOption` só em
 `<select>` nativo (opção que não existe → lista as opções; combobox feito à mão → "use clicar"); `esperar` espera o
-texto aparecer/sumir no `innerText` da página; `ver_tela` tira um JPEG (qualidade 60) da área visível (1280×800) ou de
-um elemento (até 1280×1600), sem mudar a revisão. Não há ferramenta de rodar código na página.
+texto aparecer/sumir no `innerText` da página; `ver_tela` tira um JPEG (qualidade 60) da área visível (1600×1000) ou de
+um elemento (até 1600×1600), sem mudar a revisão. Não há ferramenta de rodar código na página.
 
 **Ajuda do usuário** (`pedir_ajuda`): para login com senha, captcha, código (2FA) e QR. Abre o quadro Navegador do
 escritório nessa aba e põe, pelo mesmo `requestInternal` da trava, o cartão
@@ -339,10 +339,11 @@ As palavras casam no começo de uma palavra do texto sem acento e em minúsculas
 cart" não pedem. `selecionar` só pede no WhatsApp; `passar_mouse`, `rolar`, `ler`, `esperar` e `ver_tela` nunca.
 `pedir_ajuda` não muda (é a vez do usuário, não uma aprovação). Ações no WhatsApp não pedem.
 
-O modo e os sites confiáveis ficam em `<dataDir>/navegador.json` (`browser/config.ts`): `{"modo": "livre",
-"sitesConfiaveis": ["127.0.0.1:4800"]}`, gravado de uma vez (`.tmp` + rename); ausente ou inválido = livre sem
-sites. Site = `host:porta` com a porta explícita (`loja.example:443`); WhatsApp não entra na lista. Site confiável =
-`livre` naquele site. `GET /api/browser/config` e `PUT /api/browser/config` `{modo?, sitesConfiaveis?}` (a seção
+O modo, a janela e os sites confiáveis ficam em `<dataDir>/navegador.json` (`browser/config.ts`): `{"modo": "livre",
+"janela": "virtual", "sitesConfiaveis": ["127.0.0.1:4800"]}`, gravado de uma vez (`.tmp` + rename); ausente ou inválido
+= livre, janela virtual, sem sites. `janela` `monitor` abre o Chrome na tela da pessoa (sem tela gráfica, cai na virtual).
+Site = `host:porta` com a porta explícita (`loja.example:443`); WhatsApp não entra na lista. Site confiável =
+`livre` naquele site. `GET /api/browser/config` e `PUT /api/browser/config` `{modo?, sitesConfiaveis?, janela?}` (a seção
 Navegador das Configurações) só pela porta local, `Host` local e conexão pelo loopback; no `PUT`, `Origin` ausente
 ou exatamente a da página (outra porta local também é recusada) e JSON; valor inválido → 400. Vale na próxima ação.
 

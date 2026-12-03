@@ -50,9 +50,10 @@ import { createBuildReader, readBuildInfo } from './build';
 import { UpdateChecker } from './updates/checker';
 import { getLocale, tr } from '../shared/i18n';
 import type { WorldLocale } from '../shared/world/protocol';
-import { createCliRunner, createOpener, SpawnService } from './spawn/spawn';
+import { createCliRunner, createOpener, PROMPT_MAX as SPAWN_PROMPT_MAX, SpawnService } from './spawn/spawn';
 import { runnableClaudeBin } from './claude-bin';
 import { AttachmentStore } from './spawn/attachments';
+import { readOrder, TaskFolders, withOrder } from './task/order';
 import { recentFolders } from './spawn/folders';
 import { isDemoId } from '../shared/timeline';
 import { DictationService } from './dictation/dictation';
@@ -155,6 +156,8 @@ const attachments =
     ? new AttachmentStore()
     : undefined;
 const localConfig = !config.inDocker && process.env.HABBLAUD_LOCAL_AI?.trim() !== '0' ? new LocalConfigStore(join(config.dataDir, 'ia-local.json')) : undefined;
+const tasks = new TaskFolders(join(config.dataDir, 'tarefas.json'));
+tasks.load();
 const local = localConfig
   ? new LocalSource({
       office,
@@ -166,6 +169,7 @@ const local = localConfig
       approve: (sessionId) => (late.permissions ? registryApprove(late.permissions, config.port, sessionId) : async () => ({ ok: false, message: tr('aprovação pelo escritório desligada neste beta-tester: nada foi gravado') })),
       browser: () => late.browserOn === true,
       attachments,
+      onAsk: (folder) => tasks.expect(folder),
     })
   : undefined;
 if (local) agents.add(local);
@@ -310,7 +314,11 @@ const ptyOptIn = isTruthy(ptyFlag);
 const spawnOn = config.messages && ptyOptIn;
 const spawnBin = config.inDocker ? undefined : runnableClaudeBin(process.env);
 const spawn = spawnOn
-  ? new SpawnService(config.inDocker ? { attachments } : { opener: createOpener(), cli: spawnBin ? createCliRunner(spawnBin) : undefined, attachments })
+  ? new SpawnService(
+      config.inDocker
+        ? { attachments, preparePrompt: (folder, prompt) => withOrder(folder, prompt, SPAWN_PROMPT_MAX), onAsk: (folder) => tasks.expect(folder) }
+        : { opener: createOpener(), cli: spawnBin ? createCliRunner(spawnBin) : undefined, attachments, preparePrompt: (folder, prompt) => withOrder(folder, prompt, SPAWN_PROMPT_MAX), onAsk: (folder) => tasks.expect(folder) },
+    )
   : undefined;
 // Ditado: no Docker quem transcreve é o auxiliar do host; no Node, o servidor, se achar o Whisper local.
 const whisper = config.messages && !config.inDocker ? findWhisper() : undefined;
@@ -327,40 +335,119 @@ const messages = config.messages
         homeOf: (account) => accounts.entriesOf('codex').find((e) => e.id === account)?.detected.configDir,
       },
       local: local ? { deliver: (agentId, text) => local.send(agentId, text) } : undefined,
+      onPerson: (agentId, text) => {
+        const agent = office.get(agentId);
+        const folder = agent ? office.roomPath(agent.roomId) : undefined;
+        if (!folder) return;
+        if (tasks.takeAnswer(folder, text)) log.info(tr('Tarefa: a resposta de {0} virou a instrução da pasta.', [folder]));
+      },
     })
   : undefined;
 late.messages = messages;
-// Arquivo novo em <projeto>/entrada avisa só as sessões abertas naquela pasta (a fila das mensagens).
+// Arquivo novo em <projeto>/entrada avisa as sessões abertas naquela pasta (a fila das mensagens).
+// Pasta que já teve agente continua observada: sem sessão, abre o mesmo motor (Ollama, ou Claude em segundo plano).
+const taskCli = ptyOptIn && spawnBin ? createCliRunner(spawnBin) : undefined;
+const taskOpening = new Set<string>();
+const taskFailedAt = new Map<string, number>();
+/** Depois de uma falha ao abrir, espera este tempo antes de tentar o mesmo arquivo de novo. */
+const TASK_FAIL_MS = 60_000;
+
+function noteOpenFolders(): void {
+  for (const a of office.list()) {
+    if (a.kind !== 'main' || a.status === 'offline' || a.provider === 'codex') continue;
+    const folder = office.roomPath(a.roomId);
+    if (folder) tasks.remember(folder, a.provider === 'ollama' ? 'ollama' : 'claude');
+  }
+}
+
+async function openTask(folder: string, userPrompt: string, once: boolean): Promise<boolean> {
+  const engine = tasks.engine(folder);
+  if (engine === 'ollama') {
+    if (!local) {
+      log.warnOnce(`task-ollama:${folder}`, tr('Tarefa: o Ollama está desligado; o arquivo em {0} espera.', [folder]));
+      return false;
+    }
+    try {
+      await local.create({ folder, prompt: userPrompt }, { once });
+      log.info(tr('Tarefa: agente Ollama em {0}.', [folder]));
+      return true;
+    } catch (err) {
+      log.warnOnce(`task-open:${folder}`, tr('Tarefa: não deu para abrir o agente em {0} ({1}).', [folder, errMsg(err)]));
+      return false;
+    }
+  }
+  if (engine === 'claude') {
+    if (!taskCli) {
+      log.warnOnce(`task-claude:${folder}`, tr('Tarefa: o Claude em segundo plano está desligado (HABBLAUD_PTY=1); o arquivo em {0} espera.', [folder]));
+      return false;
+    }
+    const built = withOrder(folder, userPrompt, SPAWN_PROMPT_MAX);
+    const r = await taskCli({ folder, prompt: built.prompt });
+    if (!r.ok) {
+      log.warnOnce(`task-claude-fail:${folder}`, tr('Tarefa: não deu para abrir o Claude em {0} ({1}).', [folder, r.error]));
+      return false;
+    }
+    if (built.ask) tasks.expect(folder);
+    log.info(tr('Tarefa: agente Claude em {0}.', [folder]));
+    return true;
+  }
+  return false;
+}
+
 const drops = messages
   ? new InboxWatch({
       folders: () => {
         const dirs: string[] = [];
         const seen = new Set<string>();
-        for (const a of office.list()) {
-          if (a.kind !== 'main' || a.status === 'offline') continue;
-          const p = office.roomPath(a.roomId);
-          if (!p || seen.has(p)) continue;
+        const add = (p?: string) => {
+          if (!p || seen.has(p)) return;
           seen.add(p);
           dirs.push(p);
+        };
+        for (const a of office.list()) {
+          if (a.kind !== 'main' || a.status === 'offline') continue;
+          add(office.roomPath(a.roomId));
         }
+        for (const p of tasks.list()) add(p);
         return dirs;
       },
-      notify: (folder, names) => {
+      notify: async (folder, names) => {
+        if (tasks.holding(folder)) return false;
         const ids = sessionsForFolder(office.list(), (id) => office.roomPath(id), folder, sameProjectPath);
-        if (!ids.length) return true;
-        const text = dropNotice(names);
-        let accepted = false;
-        for (const id of ids) {
-          const r = messages.send({ agentId: id, text });
-          if ('message' in r) accepted = true;
-          else if (r.error === 'too-many') log.warnOnce(`drop-full:${id}`, tr('A sessão {0} está com mensagens demais na fila: o aviso do arquivo novo espera.', [id]));
+        if (ids.length) {
+          const text = dropNotice(names);
+          let accepted = false;
+          for (const id of ids) {
+            const r = messages.send({ agentId: id, text });
+            if ('message' in r) accepted = true;
+            else if (r.error === 'too-many') log.warnOnce(`drop-full:${id}`, tr('A sessão {0} está com mensagens demais na fila: o aviso do arquivo novo espera.', [id]));
+          }
+          return accepted;
         }
-        return accepted;
+        if (!tasks.engine(folder)) return true;
+        if (taskOpening.has(folder)) return false;
+        const failed = taskFailedAt.get(folder);
+        if (failed !== undefined && Date.now() - failed < TASK_FAIL_MS) return false;
+        taskOpening.add(folder);
+        try {
+          const order = readOrder(folder);
+          const ok = await openTask(folder, order.kind === 'text' ? dropNotice(names) : '', order.kind === 'text');
+          if (ok) taskFailedAt.delete(folder);
+          else taskFailedAt.set(folder, Date.now());
+          if (order.kind === 'ask') return false;
+          return ok;
+        } finally {
+          taskOpening.delete(folder);
+        }
       },
     })
   : undefined;
 if (drops) {
-  office.onChange(() => drops.sync());
+  office.onChange(() => {
+    noteOpenFolders();
+    drops.sync();
+  });
+  noteOpenFolders();
   drops.sync();
 }
 
@@ -558,7 +645,7 @@ if (config.remote) {
 
 server.listen(config.port, config.host, () => {
   const host = config.host === '0.0.0.0' || config.host === '::' ? 'localhost' : config.host;
-  log.info(tr('🏢 beta-tester {0}{1}{2} em http://{3}:{4}', [config.version, config.dev ? ' (dev)' : '', config.inDocker ? ' (docker)' : '', host, config.port]));
+  log.info(tr('🏢 testa beter {0}{1}{2} em http://{3}:{4}', [config.version, config.dev ? ' (dev)' : '', config.inDocker ? ' (docker)' : '', host, config.port]));
   const list = accounts.entries();
   if (!list.length) log.warn(tr('Nenhuma pasta do Claude Code encontrada (defina HABBLAUD_CLAUDE_DIRS).'));
   for (const dir of codexDirsRefused(process.env, config.home)) {

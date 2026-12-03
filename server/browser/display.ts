@@ -5,8 +5,8 @@ import { access } from 'node:fs/promises';
 /** Faixa de displays que o escritório pode ocupar (`:40` … `:89`). */
 const DISPLAY_MIN = 40;
 const DISPLAY_MAX = 89;
-/** Tamanho da tela virtual: maior que a viewport (1280×800) para a janela do Chrome caber. */
-export const VIRTUAL_SCREEN = { width: 1600, height: 1000 };
+/** Tamanho da tela virtual: maior que a viewport (1600×1000) para a janela do Chrome caber. */
+export const VIRTUAL_SCREEN = { width: 1920, height: 1200 };
 
 export interface VirtualDisplay {
   /** Valor de `DISPLAY`, por exemplo `:47`. */

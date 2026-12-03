@@ -218,12 +218,14 @@ describe('configuração (navegador.json)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'habblaud-navcfg-'));
     try {
       const file = join(dir, 'navegador.json');
-      expect(new BrowserConfigStore(file).get()).toEqual({ modo: 'livre', sitesConfiaveis: [] });
+      expect(new BrowserConfigStore(file).get()).toEqual({ modo: 'livre', sitesConfiaveis: [], janela: 'virtual' });
       writeFileSync(file, '{ isto não é json');
-      expect(new BrowserConfigStore(file).get()).toEqual({ modo: 'livre', sitesConfiaveis: [] });
-      writeFileSync(file, JSON.stringify({ modo: 'turbo', sitesConfiaveis: ['127.0.0.1:4800', 'web.whatsapp.com:443', 7, '127.0.0.1:4800'] }));
-      expect(new BrowserConfigStore(file).get()).toEqual({ modo: 'livre', sitesConfiaveis: ['127.0.0.1:4800'] });
-      expect(sanitizeConfig(null)).toEqual({ modo: 'livre', sitesConfiaveis: [] });
+      expect(new BrowserConfigStore(file).get()).toEqual({ modo: 'livre', sitesConfiaveis: [], janela: 'virtual' });
+      writeFileSync(file, JSON.stringify({ modo: 'turbo', janela: 'tela', sitesConfiaveis: ['127.0.0.1:4800', 'web.whatsapp.com:443', 7, '127.0.0.1:4800'] }));
+      expect(new BrowserConfigStore(file).get()).toEqual({ modo: 'livre', sitesConfiaveis: ['127.0.0.1:4800'], janela: 'virtual' });
+      writeFileSync(file, JSON.stringify({ modo: 'equilibrado', janela: 'monitor', sitesConfiaveis: [] }));
+      expect(new BrowserConfigStore(file).get()).toEqual({ modo: 'equilibrado', sitesConfiaveis: [], janela: 'monitor' });
+      expect(sanitizeConfig(null)).toEqual({ modo: 'livre', sitesConfiaveis: [], janela: 'virtual' });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -239,11 +241,14 @@ describe('configuração (navegador.json)', () => {
       expect(s.trust('https://web.whatsapp.com/')).toBeUndefined();
       expect(s.isTrusted('http://127.0.0.1:4800/outra')).toBe(true);
       expect(s.isTrusted('http://127.0.0.1:4801/')).toBe(false);
-      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ modo: 'livre', sitesConfiaveis: ['127.0.0.1:4800'] });
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ modo: 'livre', sitesConfiaveis: ['127.0.0.1:4800'], janela: 'virtual' });
+      expect(s.update({ janela: 'monitor' }).janela).toBe('monitor');
+      expect(() => s.update({ janela: 'tela' })).toThrow(/janela/);
+      expect(s.get().janela).toBe('monitor');
       expect(() => s.update({ modo: 'turbo' })).toThrow(/modo/);
       expect(() => s.update({ sitesConfiaveis: ['ok.example:443', 'web.whatsapp.com'] })).toThrow(/site inválido/);
       expect(() => s.update([])).toThrow();
-      expect(new BrowserConfigStore(file).get()).toEqual({ modo: 'livre', sitesConfiaveis: ['127.0.0.1:4800'] });
+      expect(new BrowserConfigStore(file).get()).toEqual({ modo: 'livre', sitesConfiaveis: ['127.0.0.1:4800'], janela: 'monitor' });
       expect(s.update({ sitesConfiaveis: [] }).sitesConfiaveis).toEqual([]);
       expect(s.policy('http://127.0.0.1:4800/')).toEqual({ mode: 'livre', trusted: false });
       expect(new BrowserConfigStore(null, { modo: 'cauteloso' }).get().modo).toBe('cauteloso');

@@ -181,6 +181,13 @@ export interface SpawnServiceOptions {
   attachments?: AttachmentStore;
   /** Modo direto: grava os anexos e devolve os caminhos (padrão: ~/.habblaud/attachments/). */
   writeFiles?: (spawnId: string, files: readonly Attachment[]) => string[];
+  /**
+   * Ajusta o pedido antes de abrir (a instrução da pasta). Ausente = o pedido segue como veio.
+   * `ask` = não havia instrução nem pedido: o texto passou a ser a pergunta.
+   */
+  preparePrompt?: (folder: string, prompt: string) => { prompt: string; ask: boolean };
+  /** A pasta ficou na pergunta (preparePrompt devolveu ask). */
+  onAsk?: (folder: string) => void;
   now?: () => number;
   newId?: () => string;
 }
@@ -223,8 +230,14 @@ export class SpawnService {
       if ('error' in taken) return { error: 'invalid', reason: taken.error };
       files = taken;
     }
+    let prompt = req.prompt;
+    if (this.opts.preparePrompt) {
+      const built = this.opts.preparePrompt(req.folder, req.prompt);
+      prompt = built.prompt;
+      if (built.ask) this.opts.onAsk?.(req.folder);
+    }
     const info: SpawnInfo = { id: this.opts.newId?.() ?? randomUUID(), folder: req.folder, status: 'queued' };
-    const entry: Entry = { info, req, files, at: this.now() };
+    const entry: Entry = { info, req: { folder: req.folder, prompt }, files, at: this.now() };
     this.entries.set(info.id, entry);
     if (this.opts.opener) void this.openDirect(entry, this.opts.opener);
     return { spawn: { ...info } };

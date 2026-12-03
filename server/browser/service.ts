@@ -7,12 +7,12 @@
 // resposta, nada acontece. Senha o modelo nunca digita:
 // login, captcha, código e QR são com o usuário (`pedir_ajuda`, o mesmo cartão da trava).
 //
-// O Chrome só abre no primeiro uso, numa tela virtual (Xvfb), fora do monitor. A imagem fica no quadro Navegador do
-// escritório. Sem Xvfb, abre sem janela e a imagem continua lá. HABBLAUD_BROWSER_HEADLESS=1 força sem janela (testes);
-// HABBLAUD_BROWSER=0 desliga.
+// O Chrome só abre no primeiro uso. O padrão é uma tela virtual (Xvfb), fora do monitor; Configurações › Navegador
+// pode abrir a mesma janela no monitor. A imagem fica no quadro Navegador do escritório. Sem Xvfb, abre sem janela
+// e a imagem continua lá. HABBLAUD_BROWSER_HEADLESS=1 força sem janela (testes); HABBLAUD_BROWSER=0 desliga.
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { BrowserContext, Download, FileChooser, Locator, Page } from 'playwright-core';
+import type { BrowserContext, Dialog, Download, FileChooser, Locator, Page } from 'playwright-core';
 import { tr } from '../../shared/i18n';
 import { errMsg, log } from '../log';
 import { BrowserConfigStore, siteKey } from './config';
@@ -44,7 +44,11 @@ const GOTO_TIMEOUT_MS = 30_000;
 const SETTLE_MS = 1_500;
 const QUIET_MS = 300;
 const TEXT_MAX = 4_000;
-const VIEWPORT = { width: 1280, height: 800 };
+/** Texto colado pelo quadro do escritório, de uma vez. */
+const TELA_TEXT_MAX = 8_000;
+/** Aviso da página (alert, confirm, prompt) espera no quadro; sem resposta, fecha sozinho. */
+const DIALOG_WAIT_MS = 90_000;
+const VIEWPORT = { width: 1600, height: 1000 };
 
 /**
  * Ponto da foto da viewport (canto superior esquerdo = 0,0), em pixel CSS. Arredonda.
@@ -67,7 +71,7 @@ export const WAIT_FIXED_MAX_MS = 10_000;
 /** `pedir_ajuda`: quanto espera o usuário terminar na janela do Chrome. */
 export const HELP_TIMEOUT_MS = 15 * 60_000;
 /** `ver_tela`: maior pedaço fotografado de um elemento. */
-const SHOT_MAX = { width: 1280, height: 1600 };
+const SHOT_MAX = { width: 1600, height: 1600 };
 const SHOT_QUALITY = 60;
 /** `enviar_arquivo`: arquivos por vez e tamanho de cada um. */
 export const UPLOAD_MAX_FILES = 10;
@@ -144,6 +148,15 @@ export interface ScreenResult {
 
 export type NavAction = 'voltar' | 'avancar' | 'recarregar';
 
+/** Uma aba no quadro do escritório. `owner` é a sessão, ou `#whatsapp`. */
+export interface QuadroAba {
+  id: string;
+  title: string;
+  url: string;
+  owner: string;
+  ativa: boolean;
+}
+
 export interface BrowserOptions {
   profileDir: string;
   downloadsDir: string;
@@ -166,7 +179,7 @@ export interface BrowserOptions {
    */
   projectDir?: (sessionId: string) => string | undefined;
   /** Troca o lançamento (testes). */
-  launch?: (profileDir: string, opts: { headless: boolean; executablePath?: string }) => Promise<BrowserContext>;
+  launch?: (profileDir: string, opts: { headless: boolean; executablePath?: string; onMonitor?: boolean }) => Promise<BrowserContext>;
 }
 
 interface Tab {
@@ -217,30 +230,44 @@ export function normalizeUrl(raw: unknown): string {
 /** Auxiliar `__name` do esbuild/tsx (keepNames) para as funções avaliadas na página. */
 const NAME_SHIM =
   "try{if(typeof globalThis.__name!=='function')Object.defineProperty(globalThis,'__name',{value:function(f){return f},writable:false,configurable:false})}catch(e){}";
+/** O Chrome do Playwright marca navigator.webdriver; sem isso o Google recusa o login. */
+const WEBDRIVER_SHIM = "try{Object.defineProperty(Navigator.prototype,'webdriver',{get:function(){return undefined}})}catch(e){}";
 
-async function defaultLaunch(profileDir: string, opts: { headless: boolean; executablePath?: string }): Promise<BrowserContext> {
+async function defaultLaunch(profileDir: string, opts: { headless: boolean; executablePath?: string; onMonitor?: boolean }): Promise<BrowserContext> {
   let pw: typeof import('playwright-core');
   try {
     pw = await import('playwright-core');
   } catch {
     throw new BrowserError('disabled', tr('navegador indisponível: falta o pacote playwright-core (rode npm install)'));
   }
+  const open = (display?: VirtualDisplay) =>
+    pw.chromium.launchPersistentContext(profileDir, {
+      ...(opts.executablePath ? { executablePath: opts.executablePath } : { channel: 'chrome' }),
+      headless: !!opts.headless || (!display && !opts.onMonitor),
+      viewport: VIEWPORT,
+      acceptDownloads: true,
+      ignoreDefaultArgs: ['--enable-automation'],
+      args: [
+        '--disable-blink-features=AutomationControlled',
+        `--window-size=${VIEWPORT.width},${VIEWPORT.height}`,
+        ...(display ? ['--ozone-platform=x11', '--window-position=0,0', '--disable-gpu'] : []),
+      ],
+      ...(display ? { env: chromeEnv(display.display) } : {}),
+    });
+  if (!opts.headless && opts.onMonitor) {
+    try {
+      const ctx = await open(undefined);
+      log.info(tr('Navegador: a janela do Chrome abriu no seu monitor.'));
+      return ctx;
+    } catch (err) {
+      log.warn(tr('Navegador: não abriu no monitor ({0}); abrindo na tela virtual.', [errMsg(err).split('\n')[0].slice(0, 200)]));
+    }
+  }
   let display: VirtualDisplay | undefined;
   if (!opts.headless) display = await startVirtualDisplay();
   if (!opts.headless && !display) log.warn(tr('Navegador: sem Xvfb; o Chrome abre sem janela e a imagem aparece no escritório.'));
   try {
-    const ctx = await pw.chromium.launchPersistentContext(profileDir, {
-      ...(opts.executablePath ? { executablePath: opts.executablePath } : { channel: 'chrome' }),
-      headless: opts.headless || !display,
-      viewport: VIEWPORT,
-      acceptDownloads: true,
-      ...(display
-        ? {
-            env: chromeEnv(display.display),
-            args: ['--ozone-platform=x11', `--window-size=${VIEWPORT.width},${VIEWPORT.height}`, '--window-position=0,0', '--disable-gpu'],
-          }
-        : {}),
-    });
+    const ctx = await open(display);
     if (display) {
       const d = display;
       ctx.on('close', () => {
@@ -403,6 +430,8 @@ export class BrowserService {
   private shown: Page | undefined;
   /** Foto em curso: vários quadros abertos compartilham uma só. */
   private shot: Promise<{ jpeg: Buffer; url: string; title: string } | undefined> | undefined;
+  /** Aviso nativo da página (alert, confirm, prompt), esperando resposta no quadro. */
+  private pendingDialog: { dialog: Dialog; message: string; timer: ReturnType<typeof setTimeout> } | undefined;
 
   /** Modo da trava e sites confiáveis (GET/PUT /api/browser/config e o cartão "confiar neste site"). */
   readonly config: BrowserConfigStore;
@@ -1016,10 +1045,27 @@ export class BrowserService {
 
   async stop(): Promise<void> {
     this.stopped = true;
+    await this.reopen();
+  }
+
+  /**
+   * Fecha o Chrome aberto (a troca de janela nas configurações). O próximo uso abre de novo, no lugar escolhido.
+   * Sem Chrome aberto, não faz nada. Não desliga o navegador.
+   */
+  async reopen(): Promise<void> {
+    this.dropDialog();
     const ctx = this.ctx;
     this.ctx = undefined;
+    this.shown = undefined;
     this.tabs.clear();
+    this.waOpening = undefined;
     if (ctx) await ctx.then((c) => c.close()).catch(() => {});
+  }
+
+  /** Aviso da página esperando no quadro, ou undefined. */
+  pageDialog(): { type: string; message: string } | undefined {
+    const p = this.pendingDialog;
+    return p ? { type: p.dialog.type(), message: p.message } : undefined;
   }
 
   // ------------------------------------------------------------------ internos
@@ -1041,7 +1087,11 @@ export class BrowserService {
     const launch = this.opts.launch ?? defaultLaunch;
     let ctx: BrowserContext;
     try {
-      ctx = await launch(this.opts.profileDir, { headless: !!this.opts.headless, executablePath: this.opts.executablePath });
+      ctx = await launch(this.opts.profileDir, {
+        headless: !!this.opts.headless,
+        executablePath: this.opts.executablePath,
+        onMonitor: !this.opts.headless && this.config.get().janela === 'monitor',
+      });
     } catch (err) {
       if (err instanceof BrowserError) throw err;
       const msg = errMsg(err).split('\n')[0].slice(0, 300);
@@ -1052,8 +1102,8 @@ export class BrowserService {
     // O tsx (npm run dev) compila com keepNames: as funções que mandamos rodar na página chamam `__name(...)`, que
     // não existe lá ("ReferenceError: __name is not defined" em clicar/digitar). Define em toda página, antes do
     // script dela, sem poder ser trocado pela página. Na build de produção não faz diferença.
-    await ctx.addInitScript({ content: NAME_SHIM }).catch(() => {});
-    await Promise.all(ctx.pages().map((p) => p.evaluate(NAME_SHIM).catch(() => {})));
+    await ctx.addInitScript({ content: NAME_SHIM + WEBDRIVER_SHIM }).catch(() => {});
+    await Promise.all(ctx.pages().map((p) => p.evaluate(NAME_SHIM + WEBDRIVER_SHIM).catch(() => {})));
     ctx.on('close', () => {
       // Janela fechada à mão ou Chrome caiu: as abas somem e o próximo uso abre de novo.
       this.ctx = undefined;
@@ -1075,11 +1125,7 @@ export class BrowserService {
       const child = this.adopt(popup, owner);
       tab.notices.push(tr('a página abriu uma aba nova: {0} (use `ler` com tabId "{0}")', [child.id]));
     });
-    page.on('dialog', (dialog) => {
-      tab.notices.push(tr('a página mostrou um aviso ({0}): “{1}” — fechado sem confirmar', [dialog.type(), dialog.message().slice(0, 300)]));
-      const d = dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss();
-      d.catch(() => {});
-    });
+    page.on('dialog', (dialog) => this.holdDialog(tab, dialog));
     return tab;
   }
 
@@ -1089,6 +1135,22 @@ export class BrowserService {
     // Aba de outra sessão = aba que não existe (não conta que ela existe).
     if (!t || t.owner !== owner || t.page.isClosed()) throw new BrowserError('not-found', tr('aba desconhecida: {0} (veja `abas`)', [String(tabId).slice(0, 40)]));
     return t;
+  }
+
+  /** Abas abertas para o quadro: título, endereço, sessão dona e qual está na foto. */
+  async quadroAbas(): Promise<QuadroAba[]> {
+    if (!this.ctx) return [];
+    const showing = this.front();
+    const open = [...this.tabs.values()].filter((t) => !t.page.isClosed()).slice(0, 24);
+    return Promise.all(
+      open.map(async (t) => ({
+        id: t.id,
+        title: (await t.page.title().catch(() => '')).slice(0, 80),
+        url: t.page.url().slice(0, 180),
+        owner: t.owner,
+        ativa: t.page === showing,
+      })),
+    );
   }
 
   /** Foto da página que o quadro mostra. Sem Chrome aberto, undefined (não liga o Chrome só para olhar). */
@@ -1109,11 +1171,40 @@ export class BrowserService {
     return wrapped;
   }
 
-  /** Clique, tecla, texto ou rolagem do quadro do escritório, na página que ele está mostrando. */
-  async telaAgir(body: { tipo?: unknown; x?: unknown; y?: unknown; tecla?: unknown; texto?: unknown; dy?: unknown }): Promise<void> {
+  /** Clique, tecla, texto, rolagem, endereço ou resposta de aviso, na página que o quadro está mostrando. */
+  async telaAgir(body: { tipo?: unknown; x?: unknown; y?: unknown; tecla?: unknown; texto?: unknown; dy?: unknown; url?: unknown; aceitar?: unknown; aba?: unknown }): Promise<void> {
+    const tipo = body.tipo;
+    if (tipo === 'dialogo') {
+      await this.answerDialog(body.aceitar === true, body.texto);
+      return;
+    }
+    if (tipo === 'aba' || tipo === 'fechar') {
+      const id = typeof body.aba === 'string' ? body.aba.trim() : '';
+      const tab = id ? this.tabs.get(id) : undefined;
+      if (!tab || tab.page.isClosed()) throw new BrowserError('not-found', tr('aba desconhecida: {0} (veja `abas`)', [id.slice(0, 40)]));
+      if (tipo === 'aba') {
+        this.mark(tab.page);
+        return;
+      }
+      if (this.pendingDialog?.dialog.page() === tab.page) this.dropDialog();
+      if (this.shown === tab.page) this.shown = undefined;
+      this.tabs.delete(tab.id);
+      await tab.page.close().catch(() => {});
+      return;
+    }
     const page = this.front();
     if (!page) throw new BrowserError('not-ready', tr('o navegador ainda não abriu'));
-    const tipo = body.tipo;
+    if (tipo === 'url') {
+      await page.goto(normalizeUrl(body.url), { waitUntil: 'domcontentloaded', timeout: GOTO_TIMEOUT_MS });
+      return;
+    }
+    if (tipo === 'voltar' || tipo === 'avancar' || tipo === 'recarregar') {
+      const opts = { waitUntil: 'domcontentloaded' as const, timeout: GOTO_TIMEOUT_MS };
+      if (tipo === 'voltar') await page.goBack(opts).catch(() => null);
+      else if (tipo === 'avancar') await page.goForward(opts).catch(() => null);
+      else await page.reload(opts);
+      return;
+    }
     if (tipo === 'click') {
       const point = parsePoint(body.x, body.y, VIEWPORT.width, VIEWPORT.height);
       if (!point) throw new BrowserError('invalid', tr('ponto fora da tela: use x e y da última foto ({0}×{1}, canto superior esquerdo)', [VIEWPORT.width, VIEWPORT.height]));
@@ -1128,7 +1219,7 @@ export class BrowserService {
     }
     if (tipo === 'texto') {
       const text = typeof body.texto === 'string' ? body.texto : '';
-      if (!text || text.length > 200) throw new BrowserError('invalid', tr('texto inválido'));
+      if (!text || text.length > TELA_TEXT_MAX) throw new BrowserError('invalid', tr('texto inválido'));
       await page.keyboard.insertText(text);
       return;
     }
@@ -1140,6 +1231,45 @@ export class BrowserService {
       return;
     }
     throw new BrowserError('invalid', tr('ação inválida'));
+  }
+
+  private holdDialog(tab: Tab, dialog: Dialog): void {
+    if (this.pendingDialog) {
+      void dialog.dismiss().catch(() => {});
+      return;
+    }
+    const message = dialog.message().slice(0, 500);
+    tab.notices.push(tr('a página mostrou um aviso ({0}): “{1}” — responda no quadro do navegador', [dialog.type(), message.slice(0, 300)]));
+    const timer = setTimeout(() => {
+      if (this.pendingDialog?.dialog === dialog) void this.answerDialog(false).catch(() => {});
+    }, DIALOG_WAIT_MS);
+    timer.unref?.();
+    this.pendingDialog = { dialog, message, timer };
+  }
+
+  /** Fecha o aviso pendente sem perguntar (o Chrome vai fechar, ou o prazo acabou e ninguém respondeu). */
+  private dropDialog(): void {
+    const p = this.pendingDialog;
+    this.pendingDialog = undefined;
+    if (!p) return;
+    clearTimeout(p.timer);
+    const type = p.dialog.type();
+    const done = type === 'alert' || type === 'beforeunload' ? p.dialog.accept() : p.dialog.dismiss();
+    done.catch(() => {});
+  }
+
+  private async answerDialog(accept: boolean, text?: unknown): Promise<void> {
+    const p = this.pendingDialog;
+    if (!p) throw new BrowserError('not-ready', tr('não há aviso da página para responder'));
+    clearTimeout(p.timer);
+    this.pendingDialog = undefined;
+    const prompt = typeof text === 'string' ? text.slice(0, 500) : '';
+    try {
+      if (accept || p.dialog.type() === 'alert') await p.dialog.accept(p.dialog.type() === 'prompt' ? prompt : undefined);
+      else await p.dialog.dismiss();
+    } catch (err) {
+      log.warnOnce('browser-dialog', tr('Navegador: o aviso da página já tinha fechado ({0}).', [errMsg(err).split('\n')[0].slice(0, 200)]));
+    }
   }
 
   private front(): Page | undefined {

@@ -1,5 +1,6 @@
-// Pasta `entrada` de cada projeto com um agente aberto. Um arquivo novo ali avisa só as sessões daquela pasta
-// (a mesma fila de POST /api/messages). Arquivo que já estava na pasta quando a sessão abriu não avisa.
+// Pasta `entrada` de cada projeto observado. Um arquivo novo ali avisa só as sessões daquela pasta
+// (a mesma fila de POST /api/messages). Arquivo que já estava na pasta quando a observação abriu não avisa.
+// Quem observa (as salas abertas, e as pastas lembradas) é decisão de quem cria o InboxWatch.
 import { mkdirSync, readdirSync, realpathSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import { tr } from '../../shared/i18n';
@@ -101,9 +102,10 @@ export interface InboxWatchOptions {
   folders: () => string[];
   /**
    * Avisa as sessões da pasta. Devolve false se nenhuma recebeu (a sessão ainda não busca a caixa):
-   * o arquivo continua pendente e a leitura tenta de novo.
+   * o arquivo continua pendente e a leitura tenta de novo. Uma Promise espera o mesmo resultado
+   * (abrir um agente pode demorar) antes de marcar o arquivo como avisado.
    */
-  notify: (project: string, names: string[]) => boolean;
+  notify: (project: string, names: string[]) => boolean | Promise<boolean>;
   quietMs?: number;
   retryMs?: number;
   /** Cria `entrada` e devolve o caminho resolvido dela, ou undefined se não der. */
@@ -235,18 +237,36 @@ export class InboxWatch {
     const { announce, sizes, waiting } = stableNewFiles(slot.known, slot.sizes, current);
     slot.sizes = sizes;
     for (const name of [...slot.known]) if (!sizes.has(name)) slot.known.delete(name);
-    let retry = false;
-    if (announce.length) {
-      let accepted = false;
-      try {
-        accepted = this.opts.notify(slot.project, announce);
-      } catch (err) {
-        log.warnOnce(`drop-send:${inbox}`, tr('Não deu para avisar a sessão sobre arquivo novo em {0} ({1}).', [inbox, errMsg(err)]));
-      }
-      if (accepted) for (const name of announce) slot.known.add(name);
-      else retry = true;
+    if (!announce.length) {
+      if (waiting) this.schedule(inbox, this.quietMs);
+      return;
     }
+    let result: boolean | Promise<boolean>;
+    try {
+      result = this.opts.notify(slot.project, announce);
+    } catch (err) {
+      log.warnOnce(`drop-send:${inbox}`, tr('Não deu para avisar a sessão sobre arquivo novo em {0} ({1}).', [inbox, errMsg(err)]));
+      result = false;
+    }
+    if (result instanceof Promise) {
+      void result.then(
+        (accepted) => this.afterNotify(inbox, announce, accepted, waiting),
+        (err) => {
+          log.warnOnce(`drop-send:${inbox}`, tr('Não deu para avisar a sessão sobre arquivo novo em {0} ({1}).', [inbox, errMsg(err)]));
+          this.afterNotify(inbox, announce, false, waiting);
+        },
+      );
+      return;
+    }
+    this.afterNotify(inbox, announce, result, waiting);
+  }
+
+  /** Marca o que foi avisado e, se ninguém recebeu, tenta de novo. `waiting` (arquivo ainda crescendo) vem primeiro. */
+  private afterNotify(inbox: string, announce: readonly string[], accepted: boolean, waiting: boolean): void {
+    const slot = this.slots.get(inbox);
+    if (!slot) return;
+    if (accepted) for (const name of announce) slot.known.add(name);
     if (waiting) this.schedule(inbox, this.quietMs);
-    else if (retry) this.schedule(inbox, this.retryMs);
+    else if (!accepted) this.schedule(inbox, this.retryMs);
   }
 }

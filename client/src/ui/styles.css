@@ -648,17 +648,14 @@
   gap: 4px;
 }
 
-/* Logotipo em pixels: 47×8 px da placa da marca, em escala inteira (3×) para ficar nítido. */
+/* Nome na barra. Por enquanto o texto, no lugar do logotipo em pixels. */
 .ui-brand__name {
   display: block;
-  line-height: 0;
-}
-
-.ui-wordmark {
-  display: block;
-  width: 135px;
-  height: 24px;
-  image-rendering: pixelated;
+  line-height: 1.1;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ui-text, #f4f1ea);
 }
 
 .ui-topbar__status {
@@ -3482,12 +3479,11 @@ html:has(.ui-root.is-plain) #world {
 
 .ui-splash__name {
   display: block;
-  line-height: 0;
-}
-
-.ui-splash__name .ui-wordmark {
-  width: 225px;
-  height: 40px;
+  line-height: 1.1;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ui-text, #f4f1ea);
 }
 
 .ui-splash__text {
@@ -11376,9 +11372,94 @@ html.is-replay #world {
   min-width: 0;
 }
 
-/* Quadro do navegador: a imagem ao vivo do Chrome (a janela fica numa tela virtual). */
+/* Quadro do navegador: a imagem ao vivo do Chrome (1600×1000, encolhida na janela). */
 .ui-dialog.ui-browser {
-  width: min(1040px, calc(100vw - 24px));
+  width: min(1280px, calc(100vw - 24px));
+}
+
+.ui-browser__bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ui-browser__tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.ui-browser__tabs[hidden] {
+  display: none;
+}
+
+.ui-browser__tab {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  max-width: 200px;
+  min-width: 72px;
+  padding: 2px 2px 2px 8px;
+  border-radius: 6px;
+  border: 1px solid #2a3142;
+  background: #12151c;
+  color: #c9d1e2;
+}
+
+.ui-browser__tab-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.ui-browser__tab-x.ui-icon-btn {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+.ui-browser__tab[aria-selected='true'] {
+  border-color: #7cc8ff;
+  color: #e8edf7;
+}
+
+.ui-browser__tab-title,
+.ui-browser__tab-who {
+  display: block;
+  max-width: 164px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-browser__tab-title {
+  font-size: 12px;
+}
+
+.ui-browser__tab-who {
+  font-size: 11px;
+  color: #9aa3b5;
+}
+
+.ui-browser__go {
+  flex: 1;
+  min-width: 0;
+  background: #0c0e14;
+  color: #e8edf7;
+  border: 1px solid #2a3142;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12px;
 }
 
 .ui-browser .ui-dialog__body {
@@ -11387,21 +11468,58 @@ html.is-replay #world {
   gap: 10px;
 }
 
-.ui-browser__url {
-  margin: 0;
-  min-height: 1.2em;
-  font-size: 12px;
-  color: #9aa3b5;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .ui-browser__stage {
+  position: relative;
   background: #0c0e14;
   border-radius: 8px;
   min-height: 180px;
   display: grid;
+}
+
+.ui-browser__ask {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #161a24;
+  border: 1px solid #3a4258;
+  border-radius: 8px;
+}
+
+.ui-browser__ask[hidden] {
+  display: none;
+}
+
+.ui-browser__ask-kicker,
+.ui-browser__ask-msg {
+  margin: 0;
+}
+
+.ui-browser__ask-kicker {
+  font-size: 12px;
+  color: #9aa3b5;
+}
+
+.ui-browser__ask-msg {
+  color: #e8edf7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ui-browser__ask .ui-browser__go {
+  width: 100%;
+  flex: none;
+}
+
+.ui-browser__ask-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
 .ui-browser__pic {

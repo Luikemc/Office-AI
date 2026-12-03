@@ -22,6 +22,7 @@ import type { AgentSource } from '../sources/source';
 import { createTranscriptState, parseLine, titleOf, type TranscriptState } from '../sources/transcript';
 import { attachmentsRoot, writeAttachments, type Attachment, type AttachmentStore } from '../spawn/attachments';
 import { promptWithDocuments } from '../spawn/document-prompt';
+import { withOrder } from '../task/order';
 import { LocalAgent, TOOL_GROUPS, type ToolGroup } from './agent';
 import type { LocalConfigStore } from './config';
 import { isModelName } from './config';
@@ -62,6 +63,8 @@ export interface LocalSourceOptions {
   browser: () => boolean;
   /** Anexos do Novo agente (os mesmos de /api/spawn/attachments). Ausente = pedido sem anexo. */
   attachments?: AttachmentStore;
+  /** A pasta não tinha instrução e o pedido veio vazio: o agente vai perguntar o que fazer. */
+  onAsk?: (folder: string) => void;
   now?: () => number;
 }
 
@@ -74,6 +77,10 @@ interface Tracked {
   folder: string;
   groups: ToolGroup[];
   timer?: ReturnType<typeof setInterval>;
+  /** Aberto por um arquivo em `entrada`: sai do escritório quando o turno termina. */
+  once?: boolean;
+  /** Já entrou num turno (o ocioso de antes de começar não encerra). */
+  sawWork?: boolean;
 }
 
 export interface LocalAgentView {
@@ -174,8 +181,12 @@ export class LocalSource implements AgentSource {
     }
   }
 
-  /** Novo agente local: `{folder, prompt, model?, ferramentas?}`. Lança LocalAgentError. */
-  async create(raw: unknown): Promise<LocalAgentView> {
+  /**
+   * Novo agente local: `{folder, prompt, model?, ferramentas?}`. Lança LocalAgentError.
+   * `once`: sai sozinho quando o turno acaba (o arquivo em `entrada`). A pergunta, sem instrução, não usa isso:
+   * o agente fica para a pessoa responder.
+   */
+  async create(raw: unknown, run?: { once?: boolean }): Promise<LocalAgentView> {
     const r = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
     const folder = typeof r.folder === 'string' ? r.folder.trim().replace(/(.)\/+$/, '$1') : '';
     if (!folder || !isAbsolute(folder) || folder.length > 1024) throw new LocalAgentError('invalid', tr('escolha a pasta do projeto (caminho completo)'));
@@ -201,11 +212,12 @@ export class LocalSource implements AgentSource {
     const sessionId = randomUUID();
     const id = `local-${sessionId.slice(0, 8)}`;
     const files = this.takeAttachments(r.attachments);
-    let finalPrompt = prompt;
+    const built = withOrder(folder, prompt, PROMPT_MAX);
+    let finalPrompt = built.prompt;
     try {
       if (files.length) {
         try {
-          finalPrompt = await promptWithDocuments(prompt, writeAttachments(attachmentsRoot(), id, files), PROMPT_MAX);
+          finalPrompt = await promptWithDocuments(finalPrompt, writeAttachments(attachmentsRoot(), id, files), PROMPT_MAX);
         } catch (err) {
           throw new LocalAgentError('invalid', tr('não deu para gravar os anexos ({0})', [errMsg(err)]));
         }
@@ -226,6 +238,7 @@ export class LocalSource implements AgentSource {
       folder,
       groups,
       state: createTranscriptState(),
+      once: run?.once === true && !built.ask,
       agent: undefined as unknown as LocalAgent,
     };
     t.agent = new LocalAgent({
@@ -254,6 +267,7 @@ export class LocalSource implements AgentSource {
       startedAt: this.now(),
       status: 'idle',
     });
+    if (built.ask) this.opts.onAsk?.(folder);
     if (finalPrompt.trim()) t.agent.send(finalPrompt);
     log.info(tr('IA local: agente {0} ({1}) em {2}.', [id, model, folder]));
     return { id, model, folder, ferramentas: groups, ocupado: t.agent.busy };
@@ -303,9 +317,15 @@ export class LocalSource implements AgentSource {
     if (t.timer) clearInterval(t.timer);
     t.timer = undefined;
     if (busy) {
+      t.sawWork = true;
       office.fillWorkingActivity(t.id);
       t.timer = setInterval(() => office.fillWorkingActivity(t.id), FILL_MS);
       t.timer.unref?.();
+    } else if (t.once && t.sawWork) {
+      t.once = false;
+      queueMicrotask(() => {
+        if (this.agents.has(t.id) && !t.agent.busy) this.close(t.id);
+      });
     }
     office.markDirty();
   }

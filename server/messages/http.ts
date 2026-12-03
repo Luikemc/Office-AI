@@ -29,7 +29,7 @@ function fail(res: ServerResponse, err: unknown): void {
 
 export function createMessageRoutes(registry: MessageRegistry): (req: IncomingMessage, res: ServerResponse, path: string) => void {
   const send = async (req: IncomingMessage, res: ServerResponse) => {
-    const r = registry.send(await readJson(req));
+    const r = registry.send(await readJson(req), { person: true });
     if ('message' in r) return sendJson(res, 201, r.message);
     switch (r.error) {
       case 'not-found':

@@ -8,9 +8,12 @@ import { tr } from '../../../shared/i18n';
 
 export type BrowserMode = 'cauteloso' | 'equilibrado' | 'livre';
 
+export type BrowserWindow = 'virtual' | 'monitor';
+
 export interface BrowserConfigView {
   modo: BrowserMode;
   sitesConfiaveis: string[];
+  janela: BrowserWindow;
 }
 
 const MODES: readonly BrowserMode[] = ['cauteloso', 'equilibrado', 'livre'];
@@ -25,13 +28,14 @@ export const MODE_HINTS: Readonly<Record<BrowserMode, string>> = {
 export function parseBrowserConfig(v: unknown): BrowserConfigView | undefined {
   const r = v as Partial<BrowserConfigView> | null;
   if (!r || !MODES.includes(r.modo as BrowserMode) || !Array.isArray(r.sitesConfiaveis) || !r.sitesConfiaveis.every((s) => typeof s === 'string')) return undefined;
-  return { modo: r.modo as BrowserMode, sitesConfiaveis: r.sitesConfiaveis };
+  return { modo: r.modo as BrowserMode, sitesConfiaveis: r.sitesConfiaveis, janela: r.janela === 'monitor' ? 'monitor' : 'virtual' };
 }
 
 export class BrowserSettingsGroup {
   readonly el: HTMLElement;
   private mode: ReturnType<typeof segmented<BrowserMode>>;
   private hint: HTMLElement;
+  private window: ReturnType<typeof segmented<BrowserWindow>>;
   private list: HTMLElement;
   private status: HTMLElement;
   private cfg: BrowserConfigView | undefined;
@@ -50,6 +54,15 @@ export class BrowserSettingsGroup {
     );
     this.hint = h('span', { class: 'ui-set__hint' });
     this.mode.row.append(this.hint);
+    this.window = segmented<BrowserWindow>(
+      tr('Onde o Chrome abre'),
+      [
+        ['virtual', tr('Fora do monitor')],
+        ['monitor', tr('No meu monitor')],
+      ],
+      (v) => void this.save({ janela: v }),
+    );
+    this.window.row.append(h('span', { class: 'ui-set__hint', text: tr('Fora do monitor: a janela fica numa tela virtual e você usa o quadro. No meu monitor: a janela abre na sua tela, no mesmo perfil. Trocar fecha as páginas abertas.') }));
     this.list = h('ul', { class: 'ui-navsites', attrs: { 'aria-label': tr('Sites confiáveis') } });
     this.status = h('p', { class: 'ui-set__hint', role: 'status', attrs: { 'aria-live': 'polite' } });
     this.el = h(
@@ -57,6 +70,7 @@ export class BrowserSettingsGroup {
       { class: 'ui-set-group', hidden: true },
       h('h3', { text: tr('Navegador') }),
       this.mode.row,
+      this.window.row,
       h(
         'div',
         { class: 'ui-set ui-set--stack' },
@@ -84,6 +98,7 @@ export class BrowserSettingsGroup {
     setHidden(this.el, !this.cfg);
     if (!this.cfg) return;
     this.mode.set(this.cfg.modo);
+    this.window.set(this.cfg.janela);
     setText(this.hint, MODE_HINTS[this.cfg.modo]);
     this.renderSites(this.cfg.sitesConfiaveis);
   }
@@ -130,7 +145,8 @@ export class BrowserSettingsGroup {
 
   private async save(patch: Partial<BrowserConfigView>): Promise<void> {
     if (this.busy || !this.cfg) return;
-    if (patch.modo && patch.modo === this.cfg.modo) return;
+    if (patch.modo !== undefined && patch.modo === this.cfg.modo && patch.janela === undefined && patch.sitesConfiaveis === undefined) return;
+    if (patch.janela !== undefined && patch.janela === this.cfg.janela && patch.modo === undefined && patch.sitesConfiaveis === undefined) return;
     this.busy = true;
     setText(this.status, tr('Salvando…'));
     try {
@@ -144,7 +160,7 @@ export class BrowserSettingsGroup {
       const cfg = res.ok ? parseBrowserConfig(body) : undefined;
       if (cfg) {
         this.cfg = cfg;
-        setText(this.status, tr('Salvo: vale a partir da próxima ação do navegador.'));
+        setText(this.status, patch.janela ? tr('Salvo. As páginas abertas fecham; o Chrome abre de novo no lugar escolhido, na próxima vez que alguém usar o navegador.') : tr('Salvo: vale a partir da próxima ação do navegador.'));
         if (patch.modo) this.ctx.announce(MODE_HINTS[cfg.modo]);
       } else {
         const err = (body as { error?: unknown } | undefined)?.error;

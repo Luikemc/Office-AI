@@ -1,5 +1,5 @@
 // Configuração da trava do navegador, em <dataDir>/navegador.json:
-//   { "modo": "livre", "sitesConfiaveis": ["127.0.0.1:4800", "erp.example.com:443"] }
+//   { "modo": "livre", "janela": "virtual", "sitesConfiaveis": ["127.0.0.1:4800", "erp.example.com:443"] }
 // Arquivo ausente ou inválido = o padrão (livre, nenhum site). Gravado de uma vez (arquivo .tmp + rename).
 // Muda na hora (as configurações do escritório e o "Permitir e confiar neste site" do cartão): sem reiniciar.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -8,10 +8,19 @@ import { tr } from '../../shared/i18n';
 import { errMsg, log } from '../log';
 import { DEFAULT_MODE, isBrowserMode, lockedHost, type BrowserMode, type GatePolicy } from './gate';
 
+/** Onde a janela do Chrome abre. `virtual` = tela Xvfb, fora do monitor. `monitor` = a tela da pessoa. */
+export type BrowserWindow = 'virtual' | 'monitor';
+
+export function isBrowserWindow(v: unknown): v is BrowserWindow {
+  return v === 'virtual' || v === 'monitor';
+}
+
 export interface BrowserConfig {
   modo: BrowserMode;
   /** Sites confiáveis, por host:porta (porta sempre explícita: "loja.example:443"). */
   sitesConfiaveis: string[];
+  /** Onde a janela abre. Ausente no arquivo antigo = virtual. */
+  janela: BrowserWindow;
 }
 
 export const MAX_TRUSTED_SITES = 200;
@@ -54,7 +63,7 @@ export function parseSite(raw: unknown): string | undefined {
 }
 
 export function defaultConfig(): BrowserConfig {
-  return { modo: DEFAULT_MODE, sitesConfiaveis: [] };
+  return { modo: DEFAULT_MODE, sitesConfiaveis: [], janela: 'virtual' };
 }
 
 /** Conteúdo lido do disco → configuração válida (o que não serve é ignorado; nada servível = padrão). */
@@ -63,6 +72,7 @@ export function sanitizeConfig(raw: unknown): BrowserConfig {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   const r = raw as Record<string, unknown>;
   if (isBrowserMode(r.modo)) out.modo = r.modo;
+  if (isBrowserWindow(r.janela)) out.janela = r.janela;
   if (Array.isArray(r.sitesConfiaveis)) {
     const seen = new Set<string>();
     for (const s of r.sitesConfiaveis) {
@@ -103,7 +113,7 @@ export class BrowserConfigStore {
   }
 
   get(): BrowserConfig {
-    return { modo: this.cfg.modo, sitesConfiaveis: [...this.cfg.sitesConfiaveis] };
+    return { modo: this.cfg.modo, sitesConfiaveis: [...this.cfg.sitesConfiaveis], janela: this.cfg.janela };
   }
 
   /** O site desta URL está entre os confiáveis? */
@@ -122,12 +132,16 @@ export class BrowserConfigStore {
    * muda.
    */
   update(patch: unknown): BrowserConfig {
-    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new InvalidBrowserConfig(tr('esperado {modo?, sitesConfiaveis?}'));
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new InvalidBrowserConfig(tr('esperado {modo?, sitesConfiaveis?, janela?}'));
     const p = patch as Record<string, unknown>;
     const next = this.get();
     if (p.modo !== undefined) {
       if (!isBrowserMode(p.modo)) throw new InvalidBrowserConfig(tr('modo inválido: use cauteloso, equilibrado ou livre'));
       next.modo = p.modo;
+    }
+    if (p.janela !== undefined) {
+      if (!isBrowserWindow(p.janela)) throw new InvalidBrowserConfig(tr('janela inválida: use virtual ou monitor'));
+      next.janela = p.janela;
     }
     if (p.sitesConfiaveis !== undefined) {
       if (!Array.isArray(p.sitesConfiaveis) || p.sitesConfiaveis.length > MAX_TRUSTED_SITES) throw new InvalidBrowserConfig(tr('sitesConfiaveis: uma lista de até {0} sites (host:porta)', [MAX_TRUSTED_SITES]));

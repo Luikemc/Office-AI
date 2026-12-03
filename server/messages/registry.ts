@@ -87,6 +87,11 @@ export interface MessageRegistryOptions {
    * não recebem.
    */
   local?: { deliver: (agentId: string, text: string) => void };
+  /**
+   * Mensagem que a pessoa escreveu na página (não o aviso de arquivo). Roda antes de entregar ao modelo.
+   * Lança: a mensagem segue mesmo assim.
+   */
+  onPerson?: (agentId: string, text: string) => void;
   now?: () => number;
   /** Intervalo do relógio interno (start). */
   tickMs?: number;
@@ -264,7 +269,7 @@ export class MessageRegistry {
    * o motivo: subagente, saiu/concluiu, sessão sem o plugin ou Codex sem entregador) ou com mensagens demais esperando
    * (too-many). Corpo inválido: lança InvalidRequest.
    */
-  send(raw: unknown): SendResult {
+  send(raw: unknown, origin?: { person?: boolean }): SendResult {
     const { agentId, text } = parseSend(raw);
     const real = this.opts.office.get(agentId);
     const demo = real ? undefined : this.opts.demoAgent?.(agentId);
@@ -275,6 +280,13 @@ export class MessageRegistry {
     let open = 0;
     for (const e of this.messages.values()) if (e.msg.agentId === agentId && !isFinal(e)) open++;
     if (open >= MAX_OPEN) return { error: 'too-many' };
+    if (origin?.person) {
+      try {
+        this.opts.onPerson?.(agentId, text);
+      } catch (err) {
+        log.warnOnce(`messages-person:${errMsg(err)}`, tr('Mensagens: não deu para guardar a resposta ({0}).', [errMsg(err)]));
+      }
+    }
 
     const now = this.now();
     const id = `m-${now.toString(36)}-${++this.seq}-${randomBytes(9).toString('base64url')}`;

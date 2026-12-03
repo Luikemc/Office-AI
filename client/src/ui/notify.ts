@@ -7,7 +7,7 @@ import type { UiComponent, UiContext } from './context';
 import { computeCounters } from './model';
 import { tr } from '../../../shared/i18n';
 
-const BASE_TITLE = 'beta-tester';
+const BASE_TITLE = tr('testa beter');
 
 export type NotificationState = 'unsupported' | 'default' | 'granted' | 'denied';
 

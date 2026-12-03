@@ -42,21 +42,21 @@ describe('/api/browser/config', () => {
   it('GET devolve o padrão (livre, sem sites)', async () => {
     const r = await request(srv.base, '/api/browser/config');
     expect(r.status).toBe(200);
-    expect(r.json).toEqual({ ok: true, modo: 'livre', sitesConfiaveis: [] });
+    expect(r.json).toEqual({ ok: true, modo: 'livre', sitesConfiaveis: [], janela: 'virtual' });
   });
 
   it('PUT da própria página (Origin igual) muda na hora; sem Origin (curl) também', async () => {
     const r = await request(srv.base, '/api/browser/config', { method: 'PUT', body: { modo: 'livre', sitesConfiaveis: ['127.0.0.1:4800'] }, headers: { Origin: srv.base } });
     expect(r.status).toBe(200);
-    expect(r.json).toEqual({ ok: true, modo: 'livre', sitesConfiaveis: ['127.0.0.1:4800'] });
+    expect(r.json).toEqual({ ok: true, modo: 'livre', sitesConfiaveis: ['127.0.0.1:4800'], janela: 'virtual' });
     expect(store.policy('http://127.0.0.1:4800/x')).toEqual({ mode: 'livre', trusted: true });
     const r2 = await request(srv.base, '/api/browser/config', { method: 'PUT', body: { modo: 'cauteloso' } });
     expect(r2.status).toBe(200);
-    expect(store.get()).toEqual({ modo: 'cauteloso', sitesConfiaveis: ['127.0.0.1:4800'] });
+    expect(store.get()).toEqual({ modo: 'cauteloso', sitesConfiaveis: ['127.0.0.1:4800'], janela: 'virtual' });
   });
 
   it('valores inválidos → 400 e nada muda', async () => {
-    for (const body of [{ modo: 'turbo' }, { sitesConfiaveis: ['web.whatsapp.com'] }, { sitesConfiaveis: 'x' }, [1]]) {
+    for (const body of [{ modo: 'turbo' }, { janela: 'tela' }, { sitesConfiaveis: ['web.whatsapp.com'] }, { sitesConfiaveis: 'x' }, [1]]) {
       const r = await request(srv.base, '/api/browser/config', { method: 'PUT', body });
       expect(r.status, JSON.stringify(body)).toBe(400);
     }

@@ -22,7 +22,7 @@
 //   POST /api/browser/whatsapp_ler    {sessionId, contato, quantas?}      → {ok, contato, mensagens, texto}
 //   GET  /api/browser/screenshot?sessionId=&tabId=                       → image/jpeg da aba (a mais nova sem tabId)
 //   GET  /api/browser/tela                                                → image/jpeg da página do quadro, ou 204 se o Chrome ainda não abriu
-//   POST /api/browser/tela      {tipo: click|tecla|texto|rolar, ...}      → {ok: true}  (o quadro do escritório)
+//   POST /api/browser/tela      {tipo: click|tecla|texto|rolar|url|voltar|avancar|recarregar|dialogo, ...} → {ok: true}  (o quadro)
 //   GET  /api/browser/config                                              → {ok, modo, sitesConfiaveis}
 //   PUT  /api/browser/config    {modo?, sitesConfiaveis?}                 → {ok, modo, sitesConfiaveis}
 //
@@ -38,9 +38,21 @@ import { HttpError, readJson, sendJson } from '../http/app';
 import { tr } from '../../shared/i18n';
 import { errMsg, log } from '../log';
 import { InvalidBrowserConfig } from './config';
-import { BrowserError, type BrowserService } from './service';
+import { BrowserError, type BrowserService, type QuadroAba } from './service';
 
 const STATUS: Record<BrowserError['code'], number> = { invalid: 400, 'not-found': 404, stale: 409, denied: 403, 'too-many': 429, disabled: 503, failed: 500, 'not-ready': 409, ambiguous: 409 };
+
+/** Cabeçalhos do aviso da página (alert, confirm, prompt) para o quadro desenhar por cima da foto. */
+function dialogHeaders(d: { type: string; message: string } | undefined): Record<string, string> {
+  if (!d || !/^(alert|confirm|prompt|beforeunload)$/.test(d.type)) return {};
+  return { 'X-Page-Dialog': d.type, 'X-Page-Dialog-Message': encodeURIComponent(d.message) };
+}
+
+/** Lista de abas do quadro (título, sessão dona, qual está na foto). */
+function tabHeader(abas: QuadroAba[]): Record<string, string> {
+  if (!abas.length) return {};
+  return { 'X-Page-Tabs': encodeURIComponent(JSON.stringify(abas)) };
+}
 
 const ACTIONS = new Set([
   'abrir',
@@ -130,7 +142,13 @@ export function createBrowserRoutes(browser: BrowserService): (req: IncomingMess
         return sendJson(res, 405, { ok: false, error: tr('método não permitido') });
       }
       readJson(req)
-        .then((body) => sendJson(res, 200, { ok: true, ...browser.config.update(body) }))
+        .then(async (body) => {
+          const before = browser.config.get().janela;
+          const next = browser.config.update(body);
+          if (next.janela !== before) await browser.reopen();
+          return next;
+        })
+        .then((next) => sendJson(res, 200, { ok: true, ...next }))
         .catch((err) => {
           if (err instanceof InvalidBrowserConfig) sendJson(res, 400, { ok: false, code: 'invalid', error: err.message });
           else fail(res, err);
@@ -139,11 +157,11 @@ export function createBrowserRoutes(browser: BrowserService): (req: IncomingMess
     }
     if (action === 'tela') {
       if (method === 'GET' || method === 'HEAD') {
-        browser.tela().then(
-          (shot) => {
+        Promise.all([browser.tela(), browser.quadroAbas()]).then(
+          ([shot, abas]) => {
             if (res.destroyed) return;
             if (!shot) {
-              res.writeHead(method === 'HEAD' ? 204 : 204, { 'Cache-Control': 'no-store' });
+              res.writeHead(204, { 'Cache-Control': 'no-store', ...dialogHeaders(browser.pageDialog()), ...tabHeader(abas) });
               res.end();
               return;
             }
@@ -154,6 +172,8 @@ export function createBrowserRoutes(browser: BrowserService): (req: IncomingMess
               'Cross-Origin-Resource-Policy': 'same-origin',
               'X-Page-Url': encodeURIComponent(shot.url),
               'X-Page-Title': encodeURIComponent(shot.title),
+              ...dialogHeaders(browser.pageDialog()),
+              ...tabHeader(abas),
             };
             if (method === 'HEAD') {
               res.writeHead(200, headers);

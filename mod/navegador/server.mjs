@@ -28,7 +28,7 @@ const INSTRUCTIONS =
   'mesma aba a abrir abas novas. Página longa (tabela, lista): use `rolar` ou `ler` com `parte` (a leitura avisa quando há ' +
   'mais). Quando o texto não basta (gráfico, imagem, layout, canvas), use `ver_tela`. Se a leitura não tiver ref do ' +
   'botão (tela desenhada), clique com `clicar_ponto` em x e y dessa foto: 0,0 é o canto superior esquerdo, a foto é ' +
-  '1280×800. Página que carrega devagar: `esperar` o texto. ' +
+  '1600×1000. Página que carrega devagar: `esperar` o texto. ' +
   'No modo Livre (o padrão) nenhuma ação pede aprovação: pagar, apagar, publicar, baixar, enviar arquivo e digitar senha ' +
   'no campo da página seguem direto. Não peça senha nem código no chat; digite na página. Captcha e QR continuam com o ' +
   'usuário: `pedir_ajuda`. Nos modos Cauteloso e Equilibrado o escritório ainda pode pedir; a chamada fica parada até ele ' +
@@ -98,7 +98,7 @@ export const TOOLS = [
   {
     name: 'clicar_ponto',
     description:
-      'Clica num ponto da parte visível, em pixel da última foto do `ver_tela` (0,0 é o canto superior esquerdo; a foto tem 1280×800). Use só quando a leitura não tiver ref do controle (canvas, botão desenhado). `elemento` é o que você está clicando (ex.: "botão Comprar"); a trava usa esse texto. Devolve a leitura nova.',
+      'Clica num ponto da parte visível, em pixel da última foto do `ver_tela` (0,0 é o canto superior esquerdo; a foto tem 1600×1000). Use só quando a leitura não tiver ref do controle (canvas, botão desenhado). `elemento` é o que você está clicando (ex.: "botão Comprar"); a trava usa esse texto. Devolve a leitura nova.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -174,7 +174,7 @@ export const TOOLS = [
   {
     name: 'ver_tela',
     description:
-      'Foto (JPEG pequeno) da parte visível da aba (1280×800), ou só de um elemento (`ref`): para ver o que a leitura em texto não mostra (gráficos, imagens, layout, canvas, captcha). Não muda as refs. Com ref na leitura, clique pela ref. Sem ref, use `clicar_ponto` com x e y desta foto (0,0 é o canto superior esquerdo).',
+      'Foto (JPEG pequeno) da parte visível da aba (1600×1000), ou só de um elemento (`ref`): para ver o que a leitura em texto não mostra (gráficos, imagens, layout, canvas, captcha). Não muda as refs. Com ref na leitura, clique pela ref. Sem ref, use `clicar_ponto` com x e y desta foto (0,0 é o canto superior esquerdo).',
     inputSchema: { type: 'object', properties: { tabId: TAB, ref: { type: 'string', description: 'Opcional: só este elemento.' } }, required: ['tabId'], additionalProperties: false },
   },
   {

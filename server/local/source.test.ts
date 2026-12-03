@@ -2,7 +2,7 @@
 // 'ollama', escrever pede aprovação na sala, a mensagem do escritório começa outro turno e sair tira o agente.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -171,5 +171,26 @@ describe('LocalSource', () => {
     expect(readFileSync(local.transcriptPathOf(view.id)!, 'utf8')).toContain('Request interrupted by user');
     local.close(view.id);
     ollama.closeAllConnections();
+  });
+
+  it('tarefa.md entra antes do pedido; sem os dois, o agente pergunta', async () => {
+    const { local } = setup();
+    writeFileSync(join(project, 'tarefa.md'), 'Sempre grave em saida.');
+    script = [{ content: 'ok' }];
+    const view = await local.create({ folder: project, prompt: 'chegou a.pdf', ferramentas: [] });
+    await until(() => chats.length === 1 && !local.list()[0]?.ocupado);
+    const first = chats[0].messages as Array<{ role: string; content: string }>;
+    expect(first.find((m) => m.role === 'user')!.content).toBe('Sempre grave em saida.\n\nchegou a.pdf');
+    local.close(view.id);
+  });
+
+  it('aberto por um arquivo sai quando o turno acaba', async () => {
+    const { office, local } = setup();
+    script = [{ content: 'pronto' }];
+    const view = await local.create({ folder: project, prompt: 'faz uma vez', ferramentas: [] }, { once: true });
+    const path = local.transcriptPathOf(view.id)!;
+    await until(() => office.get(view.id)?.status === 'offline');
+    expect(local.list()).toEqual([]);
+    expect(readFileSync(path, 'utf8')).toContain('faz uma vez');
   });
 });
