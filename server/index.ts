@@ -10,6 +10,7 @@ import { isTruthy, loadConfig, messagesOffReason, terminalOffReason } from './co
 import { createApiHandler, sendJson } from './http/app';
 import { createRequestGuard, isLoopbackHost } from './http/guard';
 import { createRemoteGate, isRemoteRequest, loadSecret, RemoteSessions, startRemoteListener, type RemoteListener } from './http/remote';
+import { UserSessions, UserStore, usersAuth } from './auth/users';
 import { Hub } from './http/sse';
 import { createStaticHandler } from './http/static';
 import { TerminalStreams } from './http/terminal';
@@ -544,9 +545,13 @@ server.on('error', (err: NodeJS.ErrnoException) => {
 let remoteListener: RemoteListener | undefined;
 if (config.remote) {
   const remote = config.remote;
+  const secret = loadSecret(join(config.dataDir, 'remote-secret'));
+  // Login próprio (HABBLAUD_LOGIN=1): os usuários de usuarios.json; sem ele, o usuário único do .env.
+  const users = remote.usuarios ? new UserStore(join(config.dataDir, 'usuarios.json')) : undefined;
   const gate = createRemoteGate({
-    config: remote,
-    sessions: new RemoteSessions(loadSecret(join(config.dataDir, 'remote-secret')), remote, Date.now, join(config.dataDir, 'remote-revoked.json')),
+    ...(users
+      ? { auth: usersAuth(users, new UserSessions(secret, users, Date.now, join(config.dataDir, 'usuarios-encerrados.json'))), usuarios: true }
+      : { config: remote, sessions: new RemoteSessions(secret, remote, Date.now, join(config.dataDir, 'remote-revoked.json')) }),
     secure: !!remote.tls,
     caFile: remote.tls?.caFile,
   });
@@ -572,6 +577,11 @@ if (config.remote) {
     const where = config.inDocker ? tr('publicada pelo HABBLAUD_REMOTE_BIND') : remote.host;
     const scheme = remote.tls ? 'HTTPS' : tr('HTTP SEM criptografia (HABBLAUD_REMOTE_INSECURE_HTTP)');
     log.info(tr('   Acesso remoto: ligado na porta {0} ({1}), {2}, com login; libera: {3}.', [remote.port, where, scheme, allow]));
+    if (users) {
+      const n = users.list().length;
+      if (n) log.info(tr('   Login próprio: {0} usuário(s) em {1}.', [n, users.file]));
+      else log.warn(tr('   Login próprio: nenhum usuário ainda. Crie o primeiro com: npm run usuarios -- criar <usuário> --admin'));
+    }
     if (remote.allow.has('spawn') && !spawn) log.warn(tr('   Acesso remoto: "spawn" liberado, mas o Novo agente está desligado (ligue com HABBLAUD_PTY=1).'));
   });
 } else if (config.remoteWarning) {

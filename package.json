@@ -42,6 +42,7 @@
     "codex:status": "tsx scripts/codex-install.ts status",
     "codex:bridge": "tsx scripts/codex-bridge.ts",
     "remote:setup": "tsx scripts/remote-setup.ts",
+    "usuarios": "tsx scripts/usuarios.ts",
     "remote:mdns": "tsx scripts/remote-mdns.ts",
     "release": "tsx scripts/release.ts",
     "sistema:exemplo": "tsx scripts/sistema-exemplo.ts"

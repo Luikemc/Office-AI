@@ -43,6 +43,8 @@ services:
       # codex:bridge; o terminal interativo em si não roda no container).
       HABBLAUD_PTY: ${HABBLAUD_PTY:-}
       # Acesso remoto com login (server/http/remote.ts).
+      # Login próprio (vários usuários, server/auth/users.ts): HABBLAUD_LOGIN=1; usuários com npm run usuarios.
+      HABBLAUD_LOGIN: ${HABBLAUD_LOGIN:-}
       HABBLAUD_REMOTE_USER: ${HABBLAUD_REMOTE_USER:-}
       HABBLAUD_REMOTE_PASSWORD_HASH: ${HABBLAUD_REMOTE_PASSWORD_HASH:-}
       HABBLAUD_REMOTE_ALLOW: ${HABBLAUD_REMOTE_ALLOW:-}

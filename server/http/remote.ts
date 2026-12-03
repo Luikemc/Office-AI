@@ -43,8 +43,13 @@ export interface RemoteTls {
 export interface RemoteConfig {
   port: number;
   host: string;
+  /**
+   * Login próprio (HABBLAUD_LOGIN=1): os usuários de <dataDir>/usuarios.json (auth/users.ts) no lugar do usuário único
+   * abaixo, que então fica vazio.
+   */
+  usuarios?: true;
   user: string;
-  passwordHash: PasswordHash;
+  passwordHash?: PasswordHash;
   /** Texto do hash como veio do ambiente (entra na chave das sessões). */
   passwordHashText: string;
   allow: ReadonlySet<RemoteFeature>;
@@ -76,11 +81,22 @@ export function parseRemoteConfig(
   const user = env.HABBLAUD_REMOTE_USER?.trim() ?? '';
   const hashText = env.HABBLAUD_REMOTE_PASSWORD_HASH?.trim() ?? '';
   const plain = env.HABBLAUD_REMOTE_PASSWORD ?? '';
+  if (truthy(env.HABBLAUD_LOGIN)) return portConfig(env, inDocker, exists, { usuarios: true, user: '', passwordHashText: '' });
   if (!user && !hashText && !plain) return {};
   if (plain && !hashText) return { warning: tr('acesso remoto desligado: senha em texto puro (HABBLAUD_REMOTE_PASSWORD) não é aceita; rode npm run remote:setup') };
   if (!user || !hashText) return { warning: tr('acesso remoto desligado: faltam HABBLAUD_REMOTE_USER e HABBLAUD_REMOTE_PASSWORD_HASH; rode npm run remote:setup') };
   const passwordHash = parsePasswordHash(hashText);
   if (!passwordHash) return { warning: tr('acesso remoto desligado: HABBLAUD_REMOTE_PASSWORD_HASH inválido; rode npm run remote:setup') };
+  return portConfig(env, inDocker, exists, { user, passwordHash, passwordHashText: hashText });
+}
+
+/** Porta, endereço e HTTPS da porta da rede (iguais nos dois jeitos de login). */
+function portConfig(
+  env: NodeJS.ProcessEnv,
+  inDocker: boolean,
+  exists: (path: string) => boolean,
+  who: Pick<RemoteConfig, 'usuarios' | 'user' | 'passwordHash' | 'passwordHashText'>,
+): { config?: RemoteConfig; warning?: string } {
   const dir = defaultTlsDir(env, inDocker);
   const tls: RemoteTls = { dir, keyFile: join(dir, 'server.key'), certFile: join(dir, 'server.crt'), caFile: join(dir, 'ca.crt') };
   const hasTls = exists(tls.keyFile) && exists(tls.certFile);
@@ -90,7 +106,7 @@ export function parseRemoteConfig(
   const port = inDocker ? DEFAULT_REMOTE_PORT : Number.isInteger(rawPort) && rawPort > 0 && rawPort < 65536 ? rawPort : DEFAULT_REMOTE_PORT;
   const host = inDocker ? '0.0.0.0' : env.HABBLAUD_REMOTE_HOST?.trim() || '0.0.0.0';
   return {
-    config: { port, host, user, passwordHash, passwordHashText: hashText, allow: parseAllow(env.HABBLAUD_REMOTE_ALLOW), tls: hasTls ? tls : undefined },
+    config: { port, host, ...who, allow: parseAllow(env.HABBLAUD_REMOTE_ALLOW), tls: hasTls ? tls : undefined },
   };
 }
 
@@ -259,6 +275,13 @@ export class LoginThrottle {
 
 /** Requisições que chegaram pela porta remota e passaram pelo login. */
 const remoteRequests = new WeakSet<IncomingMessage>();
+/** Quem está logado em cada requisição da porta da rede (login próprio; no usuário único, o nome dele). */
+const remoteUsers = new WeakMap<IncomingMessage, RemoteIdentity>();
+
+/** Quem fez a requisição, na porta da rede; undefined na porta local ou sem login. */
+export function remoteUser(req: IncomingMessage): RemoteIdentity | undefined {
+  return remoteUsers.get(req);
+}
 /** Arquivos que a porta remota serve sem login: manifesto e ícones (o celular os busca antes do login, sem o
  *  cookie). Nada da API nem do escritório. */
 const PUBLIC_STATIC = /^\/(manifest\.webmanifest|assets\/brand\/[\w.@-]+\.png)$/;
@@ -299,7 +322,7 @@ function esc(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-export function loginPage(opts: { caDownload: boolean }): string {
+export function loginPage(opts: { caDownload: boolean; usuarios?: boolean }): string {
   const ca = opts.caDownload
     ? `<p class="ca">${esc(tr('Primeira vez neste celular?'))} <a href="${CA_PATH}" download="habblaud-ca.crt">${esc(tr('Instale o certificado do beta-tester'))}</a> ${esc(tr('para tirar o aviso de segurança (confira a impressão digital que o npm run remote:setup mostrou).'))}</p>`
     : '';
@@ -341,7 +364,7 @@ export function loginPage(opts: { caDownload: boolean }): string {
 <body>
 <form id="f" autocomplete="on">
   <h1>beta-tester</h1>
-  <p>${esc(tr('Acesso pelo celular. Entre com o usuário e a senha que você escolheu no npm run remote:setup.'))}</p>
+  <p>${esc(opts.usuarios ? tr('Entre com o seu usuário e a sua senha.') : tr('Acesso pelo celular. Entre com o usuário e a senha que você escolheu no npm run remote:setup.'))}</p>
   <label for="u">${esc(tr('Usuário'))}</label>
   <input id="u" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
   <label for="p">${esc(tr('Senha'))}</label>
@@ -386,9 +409,50 @@ function cookieHeader(value: string, maxAgeS: number, secure: boolean): string {
   return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeS}${secure ? '; Secure' : ''}`;
 }
 
+/** Quem entrou. No usuário único do .env, o papel é sempre admin. */
+export interface RemoteIdentity {
+  usuario: string;
+  nome: string;
+  papel: 'admin' | 'operador';
+}
+
+/** Como a porta da rede confere o login e as sessões (usuário único do .env, ou os usuários do login próprio). */
+export interface RemoteAuth {
+  /** Confere usuário e senha (sempre com o custo do scrypt). Devolve a sessão nova, ou undefined. */
+  login(user: string, password: string): Promise<{ token: string; maxAgeS: number } | undefined>;
+  /** O dono de um token válido, ou undefined. */
+  verify(token: string | undefined): RemoteIdentity | undefined;
+  /** "Sair": encerra o token na hora. */
+  logout(token: string | undefined): void;
+}
+
+/** O login de sempre: um usuário só, do HABBLAUD_REMOTE_USER e HABBLAUD_REMOTE_PASSWORD_HASH. */
+export function envAuth(
+  config: Pick<RemoteConfig, 'user' | 'passwordHash'>,
+  sessions: RemoteSessions,
+  verify: (password: string, hash: PasswordHash) => Promise<boolean> = verifyPassword,
+): RemoteAuth {
+  const me: RemoteIdentity = { usuario: config.user, nome: config.user, papel: 'admin' };
+  return {
+    async login(user, password) {
+      // O scrypt roda sempre (sem atalho que denuncie se foi o usuário ou a senha que errou).
+      const okPassword = !!config.passwordHash && (await verify(password, config.passwordHash));
+      const okUser = safeEqual(user.trim(), config.user);
+      return okUser && okPassword ? sessions.issue() : undefined;
+    },
+    verify: (token) => (sessions.verify(token) ? me : undefined),
+    logout: (token) => sessions.revoke(token),
+  };
+}
+
 export interface RemoteGateDeps {
-  config: Pick<RemoteConfig, 'user' | 'passwordHash'>;
-  sessions: RemoteSessions;
+  /** O login de sempre (usuário único). Ignorado com `auth`. */
+  config?: Pick<RemoteConfig, 'user' | 'passwordHash'>;
+  sessions?: RemoteSessions;
+  /** Outro jeito de conferir o login (o login próprio, auth/users.ts). */
+  auth?: RemoteAuth;
+  /** Página de login do login próprio (texto sem o remote:setup). */
+  usuarios?: boolean;
   /** Cookie com Secure (a porta fala HTTPS). */
   secure: boolean;
   /** Arquivo da CA pública servido em /remote/ca.crt (ausente = sem download). */
@@ -404,12 +468,14 @@ export interface RemoteGateDeps {
  */
 export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, res: ServerResponse, url: URL) => boolean {
   const throttle = deps.throttle ?? new LoginThrottle();
-  const verify = deps.verify ?? verifyPassword;
+  if (!deps.auth && !(deps.config && deps.sessions)) throw new Error('createRemoteGate: auth ou config + sessions');
+  const auth = deps.auth ?? envAuth(deps.config!, deps.sessions!, deps.verify);
   const caAvailable = () => !!deps.caFile && existsSync(deps.caFile);
   return (req, res, url) => {
     const path = url.pathname;
     const method = req.method ?? 'GET';
-    const authed = deps.sessions.verify(readCookie(req.headers.cookie, COOKIE));
+    const who = auth.verify(readCookie(req.headers.cookie, COOKIE));
+    const authed = !!who;
 
     if (path === '/api/remote/login') {
       if (method !== 'POST') {
@@ -441,12 +507,10 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
           }
           const user = typeof body.user === 'string' ? body.user : '';
           const password = typeof body.password === 'string' ? body.password : '';
-          // O scrypt roda sempre (sem atalho que denuncie se foi o usuário ou a senha que errou).
-          const okPassword = await verify(password, deps.config.passwordHash);
-          const okUser = safeEqual(user.trim(), deps.config.user);
-          if (!(okUser && okPassword)) return sendJson(res, 401, { error: tr('Usuário ou senha incorretos.') });
+          const session = await auth.login(user, password);
+          if (!session) return sendJson(res, 401, { error: tr('Usuário ou senha incorretos.') });
           ok = true;
-          const { token, maxAgeS } = deps.sessions.issue();
+          const { token, maxAgeS } = session;
           sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(token, maxAgeS, deps.secure) });
         })
         .catch(() => {
@@ -462,7 +526,7 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
       req.resume();
       if (method !== 'POST') sendJson(res, 405, { error: tr('método não permitido') }, { Allow: 'POST' });
       else {
-        deps.sessions.revoke(readCookie(req.headers.cookie, COOKIE));
+        auth.logout(readCookie(req.headers.cookie, COOKIE));
         sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader('', 0, deps.secure) });
       }
       return true;
@@ -491,12 +555,20 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
       if (authed) {
         res.writeHead(302, { Location: '/', 'Cache-Control': 'no-store' });
         res.end();
-      } else sendHtml(res, loginPage({ caDownload: caAvailable() }));
+      } else sendHtml(res, loginPage({ caDownload: caAvailable(), usuarios: deps.usuarios }));
       return true;
     }
 
-    if (authed) {
+    if (path === '/api/remote/me' && who) {
+      req.resume();
+      if (method !== 'GET') sendJson(res, 405, { error: tr('método não permitido') }, { Allow: 'GET' });
+      else sendJson(res, 200, who);
+      return true;
+    }
+
+    if (who) {
       remoteRequests.add(req);
+      remoteUsers.set(req, who);
       return false;
     }
     // Ícone e manifesto do app (Tela de Início): públicos, o celular os busca antes do login (e sem o cookie).

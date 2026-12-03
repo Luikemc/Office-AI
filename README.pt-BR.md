@@ -295,6 +295,27 @@ Sem HTTPS a porta remota não sobe; `HABBLAUD_REMOTE_INSECURE_HTTP=1` força HTT
 rede). No modo Node: `HABBLAUD_REMOTE_PORT` e `HABBLAUD_REMOTE_HOST` (padrão `0.0.0.0:4748`) e
 `HABBLAUD_REMOTE_TLS_DIR` (padrão `~/.habblaud/remote-tls/server`).
 
+#### Login com vários usuários (opcional)
+
+No lugar do usuário único do `remote:setup`, cada pessoa da rede pode ter o próprio usuário e a própria senha. É o
+jeito de usar o escritório como um servidor da empresa: uma máquina roda tudo, e os outros computadores entram pelo
+navegador.
+
+```bash
+npm run remote:setup                                # uma vez: o certificado do HTTPS
+npm run usuarios -- criar ana --admin --nome "Ana"  # pede a senha sem mostrar na tela
+npm run usuarios -- criar joao                      # operador
+HABBLAUD_LOGIN=1 npm start
+```
+
+- Os usuários ficam em `usuarios.json`, na pasta de dados (`HABBLAUD_DATA_DIR`, ou `~/.habblaud`), só com o hash da
+  senha (scrypt). Rode o `npm run usuarios` com a mesma `HABBLAUD_DATA_DIR` do servidor; ele relê o arquivo sozinho.
+- Outros comandos: `npm run usuarios` (lista), `-- senha <usuário>`, `-- papel <usuário> admin|operador` e
+  `-- remover <usuário>`. Trocar a senha ou remover alguém encerra as sessões dessa pessoa na hora.
+- O primeiro usuário é sempre administrador, e o último administrador não pode ser removido nem rebaixado.
+- A porta 4747 (ou a `HABBLAUD_PORT`) continua só no próprio computador e sem login, porque os hooks e os plugins
+  dependem dela. Na rede, só a porta com login.
+
 ### Atualizar
 
 A versão em uso aparece na barra superior, ao lado de "Conectado", e em **Configurações › Sobre**. A cada 6 horas o
