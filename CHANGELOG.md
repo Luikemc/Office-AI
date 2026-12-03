@@ -81,6 +81,10 @@ do meio (0.**3**.0).
   (4747). `HABBLAUD_PORT` continua trocando. Os hooks dos plugins `habblaud*` (compartilhados com o Habblaud original)
   continuam na 4747.
 
+### Removido
+
+- **Habblaud World.** Saiu a parte online: a cidade (botão Mundo), o prédio no mundo, as visitas, curtidas, carimbos e batidas na porta, a conta do World (cadastro, entrar, e-mail) e as variáveis `HABBLAUD_WORLD`, `HABBLAUD_WORLD_URL` e `HABBLAUD_WORLD_DEV`. O escritório não se conecta mais a nenhum servidor do World. Os personagens, as personalidades, a vida social e as contas do Claude continuam iguais.
+
 ## [1.0.3] - 2026-10-16
 
 ### Corrigido

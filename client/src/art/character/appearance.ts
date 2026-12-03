@@ -1,5 +1,5 @@
 // Geração determinística de aparência a partir de uma semente (puro, sem DOM). O sorteio e as paletas moraram aqui e
-// foram para shared/world/appearance-flat.ts (o mesmo sorteio serve o escritório e o Habblaud World); este módulo
+// foram para shared/appearance-flat.ts; este módulo
 // re-exporta e guarda o que é só do editor do personagem.
 import { ACCESSORIES, BOTTOM_STYLES, FACIAL_HAIR, HAIR_STYLES, TOP_STYLES, type PartKey } from '../../../../shared/appearance';
 import {
@@ -16,14 +16,14 @@ import {
   TIE_COLORS,
   TOP_COLORS,
   type SeedAppearance,
-} from '../../../../shared/world/appearance-flat';
+} from '../../../../shared/appearance-flat';
 import type { Appearance, TopStyle } from '../api';
 import { tr } from '../../../../shared/i18n';
 
-export { appearanceFromSeed, SKINS } from '../../../../shared/world/appearance-flat';
-export type { BottomStyle, FacialHair } from '../../../../shared/world/appearance-flat';
+export { appearanceFromSeed, SKINS } from '../../../../shared/appearance-flat';
+export type { BottomStyle, FacialHair } from '../../../../shared/appearance-flat';
 
-// O formato de shared/world/appearance-flat.ts e o da arte (art/api.ts) não podem se separar.
+// O formato de shared/appearance-flat.ts e o da arte (art/api.ts) não podem se separar.
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 const _sameAppearance: Same<SeedAppearance, Appearance> = true;
 void _sameAppearance;

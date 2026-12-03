@@ -1,12 +1,24 @@
-// Traços de personalidade: os mesmos para os personagens do escritório (client/src/world/social/persona.ts, que sorteia
-// 2 ou 3 por semente) e para o jogador do Habblaud World (que escolhe 2 ou 3). Os ids e os pares que não combinam
-// vêm do protocolo; aqui ficam os rótulos (tr) e a validação da escolha do jogador. Puro: sem Node nem DOM.
+// Traços de personalidade dos personagens do escritório (client/src/world/social/persona.ts sorteia 2 ou 3 por
+// semente): os ids, os pares que não combinam e os rótulos (tr). Puro: sem Node nem DOM.
 //
 // Os rótulos são substantivos ("Competição", "Vaidade"): não dependem do gênero de ninguém.
-import { tr } from '../i18n';
-import { PLAYER_TRAITS, TRAIT_CLASHES, TRAIT_IDS, type TraitId } from './protocol';
+import { tr } from './i18n';
 
-export { TRAIT_CLASHES, TRAIT_IDS, type TraitId };
+/** Os ids, na ordem do sorteio de personaFor: não reordene. */
+export const TRAIT_IDS = [
+  'competicao', 'apostas', 'games', 'series', 'fofoca', 'vaidade', 'cafeina', 'piadas', 'esporte', 'timidez',
+  'economia', 'sonecas', 'calma', 'leitura',
+] as const;
+export type TraitId = (typeof TRAIT_IDS)[number];
+
+/** Pares de traços que não combinam na mesma pessoa. */
+export const TRAIT_CLASHES: readonly (readonly [TraitId, TraitId])[] = [
+  ['timidez', 'piadas'],
+  ['timidez', 'fofoca'],
+  ['apostas', 'economia'],
+  ['esporte', 'sonecas'],
+  ['calma', 'competicao'],
+];
 
 export interface Trait {
   id: TraitId;
@@ -41,18 +53,4 @@ export function isTraitId(v: unknown): v is TraitId {
 /** Os dois traços não combinam na mesma pessoa (TRAIT_CLASHES, nos dois sentidos). */
 export function traitsClash(a: TraitId, b: TraitId): boolean {
   return TRAIT_CLASHES.some(([x, y]) => (x === a && y === b) || (x === b && y === a));
-}
-
-/**
- * Traços escolhidos pelo jogador: 2 ou 3 ids conhecidos, sem repetir e sem par que não combina. Devolve a lista (na
- * ordem recebida) ou null.
- */
-export function parsePlayerTraits(raw: unknown): TraitId[] | null {
-  if (!Array.isArray(raw) || raw.length < PLAYER_TRAITS.min || raw.length > PLAYER_TRAITS.max) return null;
-  const out: TraitId[] = [];
-  for (const t of raw) {
-    if (!isTraitId(t) || out.includes(t) || out.some((o) => traitsClash(o, t))) return null;
-    out.push(t);
-  }
-  return out;
 }

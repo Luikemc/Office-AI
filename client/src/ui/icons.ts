@@ -347,8 +347,6 @@ export const ICONS = {
   chevronDown: pixelIcon(['#......#', '##....##', '.##..##.', '..####..', '...##...']),
   chevronUp: pixelIcon(['...##...', '..####..', '.##..##.', '##....##', '#......#']),
   arrowDown: pixelIcon(['...##...', '...##...', '...##...', '#######.', '.#####..', '..###...', '...#....'].map((r) => r.padEnd(8, '.'))),
-  /** Cidade do Habblaud World (botão Mundo): prédios de alturas diferentes. */
-  city: pixelIcon(['......##..', '..##..##..', '..##.####.', '####.#..#.', '#..#.####.', '####.#..#.', '#..#.####.', '####.#..#.', '##########']),
   /** Monitor: o Chrome do escritório, visto de dentro da página. */
   browser: pixelIcon(['##########', '#........#', '#.######.#', '#.######.#', '#.######.#', '#........#', '##########', '....##....', '..######..']),
   /** O escritório (botão de volta da cidade): um prédio com porta. */

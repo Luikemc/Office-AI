@@ -3,10 +3,12 @@
 //
 // Fica no navegador (localStorage), por agente: cada navegador tem a sua economia (as apostas são
 // sorteadas na simulação local). Sem localStorage (testes, aba anônima bloqueada), só em memória.
-// Os agentes de um prédio do mundo visitado (ids `world:`, shared/world/office-from-world.ts) ficam numa chave à
+// Os agentes de um prédio do mundo visitado (ids `world:`) ficam numa chave à
 // parte (WORLD_STORAGE_KEY), apagada ao sair da visita: a visita não mexe na economia do escritório local.
 import { tr } from '../../../../shared/i18n';
-import { isWorldId } from '../../../../shared/world/office-from-world';
+
+/** Ids dos personagens de uma visita (cena antiga do Habblaud World), guardados à parte. */
+const isWorldId = (id: string): boolean => id.startsWith('world:');
 
 /** Saldo de quem chega ao escritório. */
 export const START_COINS: Readonly<Record<'main' | 'sub', number>> = { main: 100, sub: 30 };
