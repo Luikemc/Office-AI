@@ -12,7 +12,7 @@
 <p align="center"><a href="README.md">English</a> · <b>Português</b> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a></p>
 
 <p align="center">
-  <img alt="Node.js 22.12+" src="https://img.shields.io/badge/node-%E2%89%A522.12-5fa04e?logo=node.js&logoColor=white" />
+  <img alt="Node.js 22.13+" src="https://img.shields.io/badge/node-%E2%89%A522.13-5fa04e?logo=node.js&logoColor=white" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-7-3178c6?logo=typescript&logoColor=white" />
   <img alt="Docker" src="https://img.shields.io/badge/Docker-pronto-2496ed?logo=docker&logoColor=white" />
   <img alt="Zero dependências de runtime" src="https://img.shields.io/badge/depend%C3%AAncias%20de%20runtime-0-f08a3c" />
@@ -126,7 +126,7 @@ ela, e o endereço antigo apaga e é desmontado. Assim o prédio não fica com b
 
 - **macOS** (testado) ou Linux.
 - **[Claude Code](https://code.claude.com)** instalado, com uma ou mais contas (2.1.287 ou mais novo para o mod).
-- **Node.js 22.12+** e **npm** (desenvolvido com o Node 24; o Docker já usa o Node 24).
+- **Node.js 22.13+** e **npm** (desenvolvido com o Node 24; o Docker já usa o Node 24).
 - **Docker Desktop** (ou Docker Engine com Compose v2), se for rodar em container.
 
 ### 1. Baixe o projeto
@@ -308,10 +308,13 @@ npm run usuarios -- criar joao                      # operador
 HABBLAUD_LOGIN=1 npm start
 ```
 
-- Os usuários ficam em `usuarios.json`, na pasta de dados (`HABBLAUD_DATA_DIR`, ou `~/.habblaud`), só com o hash da
-  senha (scrypt). Rode o `npm run usuarios` com a mesma `HABBLAUD_DATA_DIR` do servidor; ele relê o arquivo sozinho.
-- Outros comandos: `npm run usuarios` (lista), `-- senha <usuário>`, `-- papel <usuário> admin|operador` e
-  `-- remover <usuário>`. Trocar a senha ou remover alguém encerra as sessões dessa pessoa na hora.
+- Os usuários ficam no banco de dados do escritório, `escritorio.db` (SQLite, o que já vem no Node), na pasta de dados
+  (`HABBLAUD_DATA_DIR`, ou `~/.habblaud`), só com o hash da senha (scrypt). O banco é criado sozinho ao subir o
+  escritório, mesmo com o login desligado. Rode o `npm run usuarios` com a mesma `HABBLAUD_DATA_DIR` do servidor: vale
+  na hora, sem reiniciar. Para o backup, copie o `escritorio.db` com o servidor parado.
+- Outros comandos: `npm run usuarios` (lista), `-- senha <usuário>`, `-- papel <usuário> admin|operador`,
+  `-- remover <usuário>` e `-- eventos` (quem entrou, quem errou a senha, quem saiu, com o IP; nunca a senha).
+  Trocar a senha ou remover alguém encerra as sessões dessa pessoa na hora.
 - O primeiro usuário é sempre administrador, e o último administrador não pode ser removido nem rebaixado.
 - A porta 4747 (ou a `HABBLAUD_PORT`) continua só no próprio computador e sem login, porque os hooks e os plugins
   dependem dela. Na rede, só a porta com login.

@@ -11,6 +11,7 @@ import { createApiHandler, sendJson } from './http/app';
 import { createRequestGuard, isLoopbackHost } from './http/guard';
 import { createRemoteGate, isRemoteRequest, loadSecret, RemoteSessions, startRemoteListener, type RemoteListener } from './http/remote';
 import { UserSessions, UserStore, usersAuth } from './auth/users';
+import { DB_NAME, openDatabase, type Database } from './db/database';
 import { Hub } from './http/sse';
 import { createStaticHandler } from './http/static';
 import { TerminalStreams } from './http/terminal';
@@ -91,6 +92,19 @@ const updates = new UpdateChecker({
   onChange: () => late.office?.markDirty(),
 });
 updates.load();
+// O banco de dados (db/database.ts): hoje, a autenticação e o login próprio. Abre (e cria, na primeira vez) sempre;
+// o login pela rede só é pedido com HABBLAUD_LOGIN=1. Sem o banco (Node sem node:sqlite, arquivo travado), o resto
+// do escritório segue normal.
+let database: Database | undefined;
+try {
+  database = openDatabase(join(config.dataDir, DB_NAME));
+  const imported = new UserStore(database).importLegacy(join(config.dataDir, 'usuarios.json'));
+  if (imported) log.info(tr('Banco de dados: {0} usuário(s) trazidos do usuarios.json.', [imported]));
+} catch (err) {
+  log.warn(tr('Banco de dados desligado: {0}', [errMsg(err)]));
+}
+/** Login próprio sem banco: ninguém entra. */
+const NO_LOGIN = { login: async () => undefined, verify: () => undefined, logout: () => {} };
 const accounts = new AccountsService({
   dirs: config.claudeDirs,
   home: config.home,
@@ -546,11 +560,12 @@ let remoteListener: RemoteListener | undefined;
 if (config.remote) {
   const remote = config.remote;
   const secret = loadSecret(join(config.dataDir, 'remote-secret'));
-  // Login próprio (HABBLAUD_LOGIN=1): os usuários de usuarios.json; sem ele, o usuário único do .env.
-  const users = remote.usuarios ? new UserStore(join(config.dataDir, 'usuarios.json')) : undefined;
+  // Login próprio (HABBLAUD_LOGIN=1): os usuários do banco; sem ele, o usuário único do .env.
+  const users = remote.usuarios && database ? new UserStore(database) : undefined;
+  if (remote.usuarios && !database) log.warn(tr('   Login próprio: sem o banco de dados, ninguém consegue entrar pela rede.'));
   const gate = createRemoteGate({
-    ...(users
-      ? { auth: usersAuth(users, new UserSessions(secret, users, Date.now, join(config.dataDir, 'usuarios-encerrados.json'))), usuarios: true }
+    ...(remote.usuarios
+      ? { auth: users ? usersAuth(users, new UserSessions(secret, users, database!)) : NO_LOGIN, usuarios: true }
       : { config: remote, sessions: new RemoteSessions(secret, remote, Date.now, join(config.dataDir, 'remote-revoked.json')) }),
     secure: !!remote.tls,
     caFile: remote.tls?.caFile,
@@ -578,8 +593,8 @@ if (config.remote) {
     const scheme = remote.tls ? 'HTTPS' : tr('HTTP SEM criptografia (HABBLAUD_REMOTE_INSECURE_HTTP)');
     log.info(tr('   Acesso remoto: ligado na porta {0} ({1}), {2}, com login; libera: {3}.', [remote.port, where, scheme, allow]));
     if (users) {
-      const n = users.list().length;
-      if (n) log.info(tr('   Login próprio: {0} usuário(s) em {1}.', [n, users.file]));
+      const n = users.count();
+      if (n) log.info(tr('   Login próprio: {0} usuário(s) em {1}.', [n, users.path]));
       else log.warn(tr('   Login próprio: nenhum usuário ainda. Crie o primeiro com: npm run usuarios -- criar <usuário> --admin'));
     }
     if (remote.allow.has('spawn') && !spawn) log.warn(tr('   Acesso remoto: "spawn" liberado, mas o Novo agente está desligado (ligue com HABBLAUD_PTY=1).'));
@@ -645,6 +660,13 @@ server.listen(config.port, config.host, () => {
       ? tr('   Versão nova: verificando as releases de github.com/{0} a cada 6 h.', [config.repo])
       : tr('   Versão nova: verificação desligada ({0}).', [config.repo ? 'HABBLAUD_UPDATE_CHECK' : tr('package.json sem repositório no GitHub')]),
   );
+  if (database) {
+    log.info(
+      config.remote?.usuarios
+        ? tr('   Banco de dados: {0} (login pela rede ligado).', [database.path])
+        : tr('   Banco de dados: {0} (login desligado: ninguém precisa entrar; HABBLAUD_LOGIN=1 liga na porta da rede).', [database.path]),
+    );
+  }
 });
 
 let shuttingDown = false;
@@ -668,6 +690,11 @@ function shutdown(signal: string): void {
   names.flush();
   void closeVite?.();
   remoteListener?.close();
+  try {
+    database?.close();
+  } catch {
+    // já fechado
+  }
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 1_500).unref();
 }

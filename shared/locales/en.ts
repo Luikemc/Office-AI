@@ -2935,4 +2935,9 @@ export const EN: Readonly<Record<string, string>> = {
   "Entre com o seu usuário e a sua senha.": "Sign in with your username and password.",
   "   Login próprio: {0} usuário(s) em {1}.": "   Login: {0} user(s) in {1}.",
   "   Login próprio: nenhum usuário ainda. Crie o primeiro com: npm run usuarios -- criar <usuário> --admin": "   Login: no users yet. Create the first one with: npm run usuarios -- criar <user> --admin",
+  "Banco de dados: {0} usuário(s) trazidos do usuarios.json.": "Database: {0} user(s) brought over from usuarios.json.",
+  "Banco de dados desligado: {0}": "Database off: {0}",
+  "   Login próprio: sem o banco de dados, ninguém consegue entrar pela rede.": "   Login: without the database, nobody can sign in over the network.",
+  "   Banco de dados: {0} (login pela rede ligado).": "   Database: {0} (network login on).",
+  "   Banco de dados: {0} (login desligado: ninguém precisa entrar; HABBLAUD_LOGIN=1 liga na porta da rede).": "   Database: {0} (login off: nobody needs to sign in; HABBLAUD_LOGIN=1 turns it on for the network port).",
 };

@@ -419,11 +419,11 @@ export interface RemoteIdentity {
 /** Como a porta da rede confere o login e as sessões (usuário único do .env, ou os usuários do login próprio). */
 export interface RemoteAuth {
   /** Confere usuário e senha (sempre com o custo do scrypt). Devolve a sessão nova, ou undefined. */
-  login(user: string, password: string): Promise<{ token: string; maxAgeS: number } | undefined>;
+  login(user: string, password: string, ctx?: { ip?: string }): Promise<{ token: string; maxAgeS: number } | undefined>;
   /** O dono de um token válido, ou undefined. */
   verify(token: string | undefined): RemoteIdentity | undefined;
   /** "Sair": encerra o token na hora. */
-  logout(token: string | undefined): void;
+  logout(token: string | undefined, ctx?: { ip?: string }): void;
 }
 
 /** O login de sempre: um usuário só, do HABBLAUD_REMOTE_USER e HABBLAUD_REMOTE_PASSWORD_HASH. */
@@ -507,7 +507,7 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
           }
           const user = typeof body.user === 'string' ? body.user : '';
           const password = typeof body.password === 'string' ? body.password : '';
-          const session = await auth.login(user, password);
+          const session = await auth.login(user, password, { ip: req.socket.remoteAddress });
           if (!session) return sendJson(res, 401, { error: tr('Usuário ou senha incorretos.') });
           ok = true;
           const { token, maxAgeS } = session;
@@ -526,7 +526,7 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
       req.resume();
       if (method !== 'POST') sendJson(res, 405, { error: tr('método não permitido') }, { Allow: 'POST' });
       else {
-        auth.logout(readCookie(req.headers.cookie, COOKIE));
+        auth.logout(readCookie(req.headers.cookie, COOKIE), { ip: req.socket.remoteAddress });
         sendJson(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader('', 0, deps.secure) });
       }
       return true;

@@ -5,14 +5,16 @@
 //   npm run usuarios -- senha <usuário>               troca a senha (derruba as sessões desse usuário)
 //   npm run usuarios -- papel <usuário> admin|operador
 //   npm run usuarios -- remover <usuário>
+//   npm run usuarios -- eventos [quantos]             últimos logins, erros de senha e mudanças
 //
 // A senha é pedida sem aparecer na tela (duas vezes). Sem terminal (senha vinda de um pipe), lê a primeira linha.
-// Usa a mesma pasta de dados do servidor: HABBLAUD_DATA_DIR, ou ~/.habblaud. O servidor relê o arquivo sozinho.
+// Usa o mesmo banco do servidor (<pasta de dados>/escritorio.db; HABBLAUD_DATA_DIR, ou ~/.habblaud): vale na hora.
 // O login próprio liga com HABBLAUD_LOGIN=1 no servidor.
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { PAPEIS, UserStore, UsuarioInvalido, type Papel } from '../server/auth/users';
+import { DB_NAME, openDatabase } from '../server/db/database';
 
 export function dataDir(env: NodeJS.ProcessEnv = process.env): string {
   return resolve(env.HABBLAUD_DATA_DIR?.trim() || join(env.HOME || homedir(), '.habblaud'));
@@ -60,13 +62,22 @@ function flag(args: string[], name: string): string | undefined {
   return i >= 0 ? args[i + 1] : undefined;
 }
 
-export async function main(argv: string[], store = new UserStore(join(dataDir(), 'usuarios.json'))): Promise<number> {
+/** Abre o banco do servidor (e traz o usuarios.json antigo, se houver). */
+export function openStore(dir = dataDir()): UserStore {
+  const store = new UserStore(openDatabase(join(dir, DB_NAME)));
+  const n = store.importLegacy(join(dir, 'usuarios.json'));
+  if (n) console.log(`${n} usuário(s) trazidos do usuarios.json para o banco.`);
+  return store;
+}
+
+export async function main(argv: string[], given?: UserStore): Promise<number> {
   const [cmd = 'listar', alvo, ...rest] = argv;
   try {
+    const store = given ?? openStore();
     switch (cmd) {
       case 'listar': {
         const list = store.list();
-        if (!list.length) console.log(`Nenhum usuário em ${store.file}. Crie o primeiro: npm run usuarios -- criar <usuário> --admin`);
+        if (!list.length) console.log(`Nenhum usuário em ${store.path}. Crie o primeiro: npm run usuarios -- criar <usuário> --admin`);
         for (const u of list) console.log(`${u.usuario.padEnd(20)} ${u.papel.padEnd(9)} ${u.nome}`);
         return 0;
       }
@@ -99,8 +110,15 @@ export async function main(argv: string[], store = new UserStore(join(dataDir(),
         console.log(`Removido: ${alvo}. As sessões desse usuário foram encerradas.`);
         return 0;
       }
+      case 'eventos': {
+        const n = Number.parseInt(alvo ?? '', 10);
+        for (const e of store.events(Number.isFinite(n) && n > 0 ? n : 30)) {
+          console.log(`${e.quando}  ${e.evento.padEnd(16)} ${(e.usuario ?? '').padEnd(20)} ${e.ip ?? ''}${e.detalhe ? `  (${e.detalhe})` : ''}`);
+        }
+        return 0;
+      }
       default:
-        console.error('Comandos: listar, criar, senha, papel, remover.');
+        console.error('Comandos: listar, criar, senha, papel, remover, eventos.');
         return 2;
     }
   } catch (err) {
