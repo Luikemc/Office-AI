@@ -3,7 +3,7 @@
 // nítido) fica em overlay.ts.
 import { TILE, type ArtModule, type CharacterFrameRequest, type IconName, type ScreenMode, type Sprite } from '../../art/api';
 import type { OfficeStyle, SeasonalTheme, WorldOptions } from '../api';
-import { drawStyleLights } from './style';
+import { drawParchment, drawStyleLights } from './style';
 import type { WorldAssets } from '../assets';
 import type { Camera } from '../camera';
 import { BUILDING_H, COL_W, CORE_COLS, CORRIDOR_Y } from '../constants';
@@ -789,7 +789,9 @@ export class Renderer {
       if (f.kind === 'desk' && s.rects?.screen) {
         const r = s.rects.screen;
         const mode = this.deskScreen(f, area);
-        this.safe(() => this.art.drawScreen(ctx, { x: dx + r.x, y: dy + r.y, w: r.w, h: r.h }, mode, now, f.seed));
+        const rect = { x: dx + r.x, y: dy + r.y, w: r.w, h: r.h };
+        if (f.variant === 'medieval') this.safe(() => drawParchment(ctx, rect, mode, now, f.seed));
+        else this.safe(() => this.art.drawScreen(ctx, rect, mode, now, f.seed));
       } else if (f.kind === 'coffee_machine' && state === 1) {
         this.drawSteam(f.ax, dy + 2, now, f.seed);
       } else if (f.kind === 'arcade' && s.rects?.screen) {

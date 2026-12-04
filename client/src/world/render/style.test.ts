@@ -28,6 +28,8 @@ describe('estilos do escritório', () => {
     expect(styleFloor('futuristic', { kind: 'carpet' }, 0).kind).toBe('tile_white');
     expect(styleVariant('corporate', 'desk', 'wood', 0)).toBe('dark');
     expect(styleVariant('futuristic', 'office_chair', 'red', 0)).toBe('gray');
+    expect(styleVariant('medieval', 'desk', 'wood', 0)).toBe('medieval');
+    expect(styleVariant('medieval', 'office_chair_front', 'red', 0)).toBe('medieval');
     // sem variante (móvel único), continua sem
     expect(styleVariant('medieval', 'sofa', undefined, 0)).toBeUndefined();
   });

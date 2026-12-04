@@ -1,6 +1,6 @@
 // Estilos do escritório (Configurações › Aparência › Estilo): trocam cores de piso, paredes, tapetes e móveis e
 // enfeitam as paredes, sem mexer em layout, caminhos ou colisões. 'classic' é o escritório original, sem mudança.
-import type { FloorKind, FurnitureKind, WallStyle } from '../../art/api';
+import type { FloorKind, FurnitureKind, ScreenMode, WallStyle } from '../../art/api';
 import { mix } from '../../art/core/color';
 import type { OfficeStyle } from '../api';
 import type { AreaLayout, WallSegment } from '../layout/types';
@@ -86,11 +86,11 @@ const CHAIRS = new Set<FurnitureKind>(['office_chair', 'office_chair_front']);
 
 export function styleVariant(style: OfficeStyle, kind: FurnitureKind, variant: string | undefined, seed: number): string | undefined {
   if (style === 'classic' || !variant) return variant;
-  if (DESKS.has(kind)) return { corporate: 'dark', futuristic: 'white', medieval: 'wood', colorful: 'white' }[style];
+  if (DESKS.has(kind)) return { corporate: 'dark', futuristic: 'white', medieval: 'medieval', colorful: 'white' }[style];
   if (CHAIRS.has(kind)) {
     if (style === 'corporate') return 'black';
     if (style === 'futuristic') return 'gray';
-    if (style === 'medieval') return 'red';
+    if (style === 'medieval') return 'medieval';
     return pick(['red', 'blue', 'green'], seed);
   }
   if (kind === 'beanbag' && style === 'colorful') return pick(['red', 'blue', 'yellow', 'green'], seed);
@@ -188,6 +188,38 @@ export function drawStyleLights(ctx: CanvasRenderingContext2D, style: OfficeStyl
         ctx.drawImage(glow('#2fd4e6'), x - 20, wall.y + 3 - 20);
       }
     }
+  }
+  ctx.restore();
+}
+
+/**
+ * Pergaminho da mesa medieval no lugar da tela do monitor: em branco com a sala apagada ou sem ninguém, linhas de
+ * tinta surgindo enquanto o agente trabalha e um lacre vermelho piscando quando ele precisa de você.
+ */
+export function drawParchment(ctx: CanvasRenderingContext2D, r: { x: number; y: number; w: number; h: number }, mode: ScreenMode, now: number, seed: number): void {
+  if (mode === 'off') return;
+  ctx.save();
+  if (mode === 'alert') {
+    if (Math.floor(now / 500) % 2 === 0) {
+      ctx.fillStyle = '#b3242c';
+      ctx.fillRect(Math.round(r.x + r.w / 2 - 2), Math.round(r.y + r.h / 2 - 2), 5, 5);
+      ctx.fillStyle = '#e0474f';
+      ctx.fillRect(Math.round(r.x + r.w / 2 - 1), Math.round(r.y + r.h / 2 - 1), 2, 2);
+    }
+    ctx.restore();
+    return;
+  }
+  ctx.fillStyle = '#4a3a2a';
+  const lines = Math.max(1, Math.floor((r.h - 2) / 2));
+  const writing = mode !== 'idle' && mode !== 'standby';
+  // escrevendo: as linhas enchem e recomeçam; parado: só o que já estava escrito
+  const t = writing ? (now / 120 + (seed % 97)) % (lines * (r.w - 4) + 20) : (seed % 3) * (r.w - 4) + 4;
+  let left = t;
+  for (let i = 0; i < lines && left > 0; i++) {
+    const len = Math.min(r.w - 4, Math.floor(left));
+    const y = Math.round(r.y + 2 + i * 2);
+    for (let x = 0; x < len; x++) if ((x + i + seed) % 5 !== 0) ctx.fillRect(Math.round(r.x + 2 + x), y, 1, 1);
+    left -= r.w - 4;
   }
   ctx.restore();
 }

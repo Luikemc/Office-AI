@@ -27,6 +27,8 @@ function deskMats(variant: string | undefined): DeskMats {
       return { top: M.white, edge: ramp('#d7d6d1', 0.05), legs: M.steel, ped: ramp('#dcdbd6', 0.05) };
     case 'dark':
       return { top: M.walnut, edge: ramp('#5f4535', 0.06), legs: M.graphite, ped: ramp('#5a4334', 0.06) };
+    case 'medieval':
+      return { top: ramp('#9a6a40', 0.06), edge: ramp('#6b4427', 0.07), legs: ramp('#4f321d', 0.07), ped: ramp('#6b4427', 0.07) };
     default:
       return { top: M.oak, edge: M.oakDark, legs: ramp('#e9e8e4', 0.05), ped: ramp('#e6e4de', 0.05) };
   }
@@ -156,7 +158,124 @@ function itemTone(variant: string | undefined): DeskItemTone {
   return variant === 'white' ? 'onLight' : 'light';
 }
 
+// ------------------------------------------------------------------ medieval (estilo do escritório)
+
+const PARCHMENT = '#efe0b9';
+
+/** Vela num castiçal de latão; a chama fica no sprite (o brilho vem da luz do estilo). */
+function candle(b: PixelBuf, x: number, y: number): void {
+  b.rect(x - 1, y + 4, 5, 1, '#c99a3c');
+  b.rect(x, y, 3, 4, '#f3ead2');
+  b.vline(x + 2, y, y + 3, '#d8ccb0');
+  b.set(x + 1, y - 1, '#3a2a1e');
+  b.rect(x + 1, y - 3, 1, 2, '#ffd45e');
+  b.set(x + 1, y - 4, '#ff8a2a');
+}
+
+/** Tinteiro com pena. */
+function inkwell(b: PixelBuf, x: number, y: number): void {
+  b.rect(x, y, 4, 3, '#2b2f45');
+  b.hline(x, x + 3, y, '#454a66');
+  b.vline(x + 4, y - 7, y - 1, '#f4f1ea');
+  b.vline(x + 5, y - 8, y - 4, '#d9d4c8');
+  b.set(x + 3, y - 1, '#f4f1ea');
+}
+
+/** Suporte de madeira inclinado com o pergaminho (a "tela" da mesa medieval). */
+function lectern(b: PixelBuf, x: number, y: number, w: number, h: number): Box {
+  const wood = ramp('#6b4427', 0.07);
+  b.rect(x - 1, y - 1, w + 2, h + 2, wood.base);
+  b.hline(x - 1, x + w, y - 1, wood.lt);
+  b.hline(x - 1, x + w, y + h, wood.dk);
+  b.rect(x, y, w, h, PARCHMENT);
+  b.hline(x, x + w - 1, y, '#f8efd6');
+  b.rect(x + Math.floor(w / 2) - 1, y + h + 1, 3, 3, wood.dk);
+  return { x, y, w, h };
+}
+
+function medievalDesk(seed: number): BufFurniture {
+  const s = floorSheet(2, 1, 20);
+  const m = deskMats('medieval');
+  deskBody(s, m, seed, false);
+  const b = s.buf;
+  const r = rngOf(seed, 11);
+  const screen = lectern(b, 8, -17, 16, 11);
+  candle(b, 3, -6);
+  inkwell(b, 25, -2);
+  if (seed % 2) book(b, 26, -9, 5, 4, pick(r, ['#8a2f2f', '#2f4f7a', '#3d6b3d']));
+  else b.rect(10, -2, 12, 4, PARCHMENT);
+  b.outline();
+  deskShadow(b);
+  s.rects = { screen: rectAt(s, screen.x, screen.y, screen.w, screen.h) };
+  return { base: s };
+}
+
+function medievalDeskBack(seed: number): BufFurniture {
+  const s = floorSheet(2, 1, 12);
+  deskBody(s, deskMats('medieval'), seed, true);
+  const b = s.buf;
+  const r = rngOf(seed, 12);
+  // costas do suporte de madeira
+  const wood = ramp('#6b4427', 0.07);
+  b.rect(8, -7, 16, 10, wood.base);
+  b.hline(8, 23, -7, wood.lt);
+  b.vline(23, -7, 2, wood.dk);
+  for (let i = 0; i < 3; i++) book(b, 1 + i * 2, -2 - i, 2, 4 + i, pick(r, ['#8a2f2f', '#2f4f7a', '#3d6b3d', '#7a5a2a']));
+  candle(b, 27, -4);
+  b.outline();
+  deskShadow(b);
+  return { base: s };
+}
+
+const MEDIEVAL_WOOD = ramp('#7a4e2c', 0.07);
+const CUSHION = ramp('#a83a3a', 0.07);
+
+/** Cadeira de madeira com almofada vermelha, de costas para a câmera (o encosto alto fica no `front`). */
+function medievalChair(): BufFurniture {
+  const w = MEDIEVAL_WOOD;
+  const base = floorSheet(1, 1, 6);
+  const b = base.buf;
+  for (const x of [3, 12]) b.rect(x, 9, 2, 6, w.dk);
+  b.rect(2, 4, 12, 5, w.base);
+  b.rect(3, 4, 10, 4, CUSHION.lt);
+  b.hline(3, 12, 4, CUSHION.hi);
+  b.hline(2, 13, 9, w.dd);
+  b.outline();
+  contact(b, 1, 13, 14, 3, 0.22);
+  const front = floorSheet(1, 1, 6);
+  const f = front.buf;
+  f.rect(3, 4, 10, 9, w.base);
+  f.hline(3, 12, 4, w.lt);
+  f.vline(3, 4, 12, w.lt);
+  f.vline(12, 4, 12, w.dk);
+  f.rect(5, 6, 6, 5, w.dk);
+  f.hline(3, 12, 12, w.dd);
+  f.outline();
+  return { base, front };
+}
+
+/** Cadeira de madeira de frente para a câmera (encosto ao norte). */
+function medievalChairFront(): BufFurniture {
+  const w = MEDIEVAL_WOOD;
+  const s = floorSheet(1, 1, 10);
+  const b = s.buf;
+  for (const x of [3, 12]) b.rect(x, 9, 2, 6, w.dk);
+  b.rect(3, -7, 10, 11, w.base);
+  b.hline(3, 12, -7, w.lt);
+  b.rect(5, -5, 6, 7, CUSHION.base);
+  b.hline(5, 10, -5, CUSHION.lt);
+  b.vline(12, -7, 3, w.dk);
+  b.rect(2, 4, 12, 5, w.base);
+  b.rect(3, 4, 10, 4, CUSHION.lt);
+  b.hline(3, 12, 4, CUSHION.hi);
+  b.hline(2, 13, 9, w.dd);
+  b.outline();
+  contact(b, 1, 13, 14, 3, 0.22);
+  return { base: s };
+}
+
 export function desk(variant: string | undefined, seed: number): BufFurniture {
+  if (variant === 'medieval') return medievalDesk(seed);
   const s = floorSheet(2, 1, 20);
   const m = deskMats(variant);
   deskBody(s, m, seed, false);
@@ -169,6 +288,7 @@ export function desk(variant: string | undefined, seed: number): BufFurniture {
 }
 
 export function deskBack(variant: string | undefined, seed: number): BufFurniture {
+  if (variant === 'medieval') return medievalDeskBack(seed);
   const s = floorSheet(2, 1, 12);
   const m = deskMats(variant);
   const b = s.buf;
@@ -224,6 +344,7 @@ function starBase(b: BufSprite['buf']): void {
 }
 
 export function officeChair(variant: string | undefined): BufFurniture {
+  if (variant === 'medieval') return medievalChair();
   const c = chairRamp(variant);
   // Base: assento visto por trás + base estrela (o encosto fica no `front`).
   const base = floorSheet(1, 1, 6);
@@ -256,6 +377,7 @@ export function officeChair(variant: string | undefined): BufFurniture {
 }
 
 export function officeChairFront(variant: string | undefined): BufFurniture {
+  if (variant === 'medieval') return medievalChairFront();
   const c = chairRamp(variant);
   const s = floorSheet(1, 1, 10);
   const b = s.buf;
