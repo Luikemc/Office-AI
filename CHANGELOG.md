@@ -12,7 +12,7 @@ do meio (0.**3**.0).
 
 ### Alterado
 
-- **Nome na abertura: testa beter.** A aba, a barra, a tela de conexão, a placa da recepção e o log do servidor mostram testa beter. A pasta de dados, as variáveis e o Habblaud World seguem como estão. A busca de versão nova consulta as releases de github.com/Luikemc/Office-AI.
+- **Nome na abertura: Zeroth Office.** A aba, a barra, a tela de conexão, a placa da recepção e o log do servidor mostram Zeroth Office (nome provisório). A pasta de dados, as variáveis e o Habblaud World seguem como estão. A busca de versão nova consulta as releases de github.com/Luikemc/Office-AI.
 - **Navegador mais solto.** O Chrome abre sem a marca de automação, numa janela de 1600×1000. O quadro ganha endereço, voltar, avançar, recarregar e colar (Ctrl+V), com os ícones de sempre no lugar das palavras. As abas abertas aparecem em cima, cada uma com o nome do agente que está nela e um fechar; clicar traz essa página. Um aviso da página aparece no quadro, em vez de fechar sozinho. Em Configurações › Navegador, “No meu monitor” abre a mesma janela na sua tela (no Docker ela continua na tela virtual). Trocar o lugar fecha as páginas abertas.
 - **Sem o escritório em pixel art, o meio da tela é o terminal.** A conversa do agente escolhido fica onde estava a caixa de mensagem, com o histórico e o texto embaixo. A janela solta continua quando o jogo está ligado.
 - **WhatsApp sem roubar a janela.** Ler e enviar não trazem o Chrome para a frente. Abrir o WhatsApp de novo, ou recarregar, não cria outra aba nem recarrega a que já está aberta. Conversa por telefone usa a que já está na tela ou na lista; a página só recarrega se o número ainda não estiver lá.

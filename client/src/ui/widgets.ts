@@ -130,5 +130,5 @@ export function updateShellActivityLine(el: HTMLElement, wait: ShellWait, now: n
 
 /** Nome do produto na barra e na abertura. */
 export function wordmark(cls = 'ui-brand__name'): HTMLElement {
-  return h('span', { class: cls, text: tr('testa beter') });
+  return h('span', { class: cls, text: tr('Zeroth Office') });
 }
