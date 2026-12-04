@@ -5,7 +5,8 @@ import { hash32 } from '../../../../shared/hash';
 import type { AreaLayout, WallItemPlacement, WallSegment } from '../layout/types';
 import type { RoomState } from '../sim/room-state';
 import type { WallArtAsset, WorldAssets } from '../assets';
-import type { SeasonalTheme } from '../api';
+import type { OfficeStyle, SeasonalTheme } from '../api';
+import { decorateStyleWall, styledShell, styleFloorGrade, styleRug, styleVariant } from './style';
 import { decorateSeasonalRug, decorateSeasonalWall, seasonalRugColor, seasonalWallStyle } from './seasonal';
 
 /** Margem acima da área no cache de paredes (itens que passam do topo da face). */
@@ -209,14 +210,24 @@ function tintFloor(ctx: CanvasRenderingContext2D, px: { x: number; y: number; w:
   ctx.restore();
 }
 
-export function buildAreaVis(art: ArtModule, layout: AreaLayout, room: RoomState | undefined, assets: WorldAssets | null, theme: SeasonalTheme = 'none'): AreaVis {
+/** Tom do estilo sobre o piso inteiro (multiplicação mais forte que a da sala). */
+function gradeFloor(ctx: CanvasRenderingContext2D, px: { x: number; y: number; w: number; h: number }, color: string): void {
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = color;
+  ctx.fillRect(px.x, px.y, px.w, px.h);
+  ctx.restore();
+}
+
+export function buildAreaVis(art: ArtModule, layout: AreaLayout, room: RoomState | undefined, assets: WorldAssets | null, theme: SeasonalTheme = 'none', style: OfficeStyle = 'classic'): AreaVis {
   const r = layout.rect;
+  const shell = styledShell(style, layout.floors, layout.walls, hash32(layout.id));
   const px = { x: r.x * TILE, y: r.y * TILE, w: r.w * TILE, h: r.h * TILE };
 
   // ---- piso + tapetes
   const [floor, fctx] = makeCanvas(px.w, px.h);
   fctx.translate(-px.x, -px.y);
-  for (const f of layout.floors) {
+  for (const f of shell.floors) {
     try {
       art.drawFloor(fctx, f.kind, f.x, f.y, f.w, f.h, { seed: f.seed, tint: f.tint, tint2: f.tint2 });
     } catch {
@@ -225,8 +236,10 @@ export function buildAreaVis(art: ArtModule, layout: AreaLayout, room: RoomState
     }
   }
   if (layout.floorTint) tintFloor(fctx, px, layout.floorTint);
+  const grade = styleFloorGrade(style);
+  if (grade) gradeFloor(fctx, px, grade);
   for (const rug of layout.rugs) {
-    const color = seasonalRugColor(theme, rug.color);
+    const color = seasonalRugColor(theme, styleRug(style, rug.color, rug.seed));
     try {
       art.drawRug(fctx, rug.x, rug.y, rug.w, rug.h, color, rug.seed);
     } catch {
@@ -240,8 +253,9 @@ export function buildAreaVis(art: ArtModule, layout: AreaLayout, room: RoomState
   const [walls, wctx] = makeCanvas(px.w, px.h + WALL_MARGIN);
   wctx.translate(-px.x, -px.y + WALL_MARGIN);
   const order = { face: 0, south: 1, cap: 2 } as const;
-  for (const w of [...layout.walls].sort((a, b) => order[a.kind] - order[b.kind])) drawWallSegment(art, wctx, { ...w, style: seasonalWallStyle(theme, w.style) });
-  for (const w of layout.walls) decorateSeasonalWall(wctx, theme, w);
+  for (const w of [...shell.walls].sort((a, b) => order[a.kind] - order[b.kind])) drawWallSegment(art, wctx, { ...w, style: seasonalWallStyle(theme, w.style) });
+  for (const w of shell.walls) decorateStyleWall(wctx, style, w);
+  for (const w of shell.walls) decorateSeasonalWall(wctx, theme, w);
 
   const wallItems: WallVis[] = [];
   let sign: WallVis | undefined;
@@ -270,7 +284,7 @@ export function buildAreaVis(art: ArtModule, layout: AreaLayout, room: RoomState
     return {
       id: f.id,
       kind: f.kind,
-      variant: f.variant,
+      variant: styleVariant(style, f.kind, f.variant, hash32(f.id)),
       seed: hash32(f.id),
       ax,
       ay,
@@ -289,7 +303,8 @@ export function toWallVis(it: WallItemPlacement, areaId: string): WallVis {
 }
 
 /** Desenha paredes e piso de um conjunto de segmentos/pisos num contexto já transformado (camada base). */
-export function paintShell(art: ArtModule, ctx: CanvasRenderingContext2D, floors: AreaLayout['floors'], walls: WallSegment[]): void {
+export function paintShell(art: ArtModule, ctx: CanvasRenderingContext2D, floors: AreaLayout['floors'], walls: WallSegment[], style: OfficeStyle = 'classic', seed = 0): void {
+  ({ floors, walls } = styledShell(style, floors, walls, seed));
   for (const f of floors) {
     try {
       art.drawFloor(ctx, f.kind, f.x, f.y, f.w, f.h, { seed: f.seed, tint: f.tint, tint2: f.tint2 });

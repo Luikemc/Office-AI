@@ -2,7 +2,8 @@
 // ordenadas por profundidade -> luz/escuridão -> ícones. A passada em espaço de tela (texto
 // nítido) fica em overlay.ts.
 import { TILE, type ArtModule, type CharacterFrameRequest, type IconName, type ScreenMode, type Sprite } from '../../art/api';
-import type { SeasonalTheme, WorldOptions } from '../api';
+import type { OfficeStyle, SeasonalTheme, WorldOptions } from '../api';
+import { drawStyleLights } from './style';
 import type { WorldAssets } from '../assets';
 import type { Camera } from '../camera';
 import { BUILDING_H, COL_W, CORE_COLS, CORRIDOR_Y } from '../constants';
@@ -116,6 +117,7 @@ export class Renderer {
   private clearColor = '#7fae62';
   private grass: CanvasPattern | null = null;
   private theme: SeasonalTheme = 'none';
+  private style: OfficeStyle = 'classic';
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -136,10 +138,11 @@ export class Renderer {
   // =================================================================== sincronização com a simulação
 
   /** Mantém caches e visuais coerentes com o prédio atual. */
-  sync(theme: SeasonalTheme = 'none'): void {
+  sync(theme: SeasonalTheme = 'none', style: OfficeStyle = 'classic'): void {
     const sim = this.sim;
-    const themeChanged = theme !== this.theme;
+    const themeChanged = theme !== this.theme || style !== this.style;
     this.theme = theme;
+    this.style = style;
     const assetsChanged = this.builtAssetsVersion !== this.assetsVersion || themeChanged;
     if (this.baseCols !== sim.building.cols || assetsChanged) this.buildBase();
     if (this.layoutVersion !== sim.layoutVersion || assetsChanged) {
@@ -148,7 +151,7 @@ export class Renderer {
       for (const a of [...sim.building.core, sim.building.corridor]) {
         want.add(a.id);
         const cur = this.areas.get(a.id);
-        if (!cur || cur.layout !== a || assetsChanged) this.areas.set(a.id, buildAreaVis(this.art, a, undefined, this.assets, theme));
+        if (!cur || cur.layout !== a || assetsChanged) this.areas.set(a.id, buildAreaVis(this.art, a, undefined, this.assets, theme, style));
       }
       for (const room of sim.rooms.values()) {
         if (!room.present) continue;
@@ -164,7 +167,7 @@ export class Renderer {
       this.occupiedSlots.add(room.slot);
       const cur = this.areas.get(room.id);
       if (!cur || cur.layout !== room.layout || cur.version !== room.version || assetsChanged) {
-        this.areas.set(room.id, buildAreaVis(this.art, room.layout, room, this.assets, theme));
+        this.areas.set(room.id, buildAreaVis(this.art, room.layout, room, this.assets, theme, style));
       } else cur.room = room;
     }
     for (const [id, vis] of this.areas) if (vis.room && !vis.room.present) this.areas.delete(id);
@@ -196,7 +199,7 @@ export class Renderer {
       for (const side of ['north', 'south'] as const) {
         const sh = slotShell(slotAt(col, side), col === cols - 1);
         this.shells.push(sh);
-        paintShell(this.art, ctx, sh.floors, sh.walls);
+        paintShell(this.art, ctx, sh.floors, sh.walls, this.style, sh.slot);
         for (const w of sh.windows) this.shellWindows.push(toWallVis(w, `shell:${sh.slot}`));
       }
     }
@@ -497,6 +500,13 @@ export class Renderer {
     // ---- luz: noite, salas apagadas, brilhos
     this.night = this.lighting.night;
     this.drawLighting(now, vx0, vy0, vx1, vy1);
+    if (this.style === 'medieval' || this.style === 'futuristic') {
+      for (const vis of this.areas.values()) {
+        if (vis.room && vis.room.phase !== 'ready') continue;
+        if (!visible(vis.px.x, vis.px.y, vis.px.w, vis.px.h)) continue;
+        drawStyleLights(ctx, this.style, vis.layout, vis.room ? vis.room.light(now) : 1, now);
+      }
+    }
     if (this.theme !== 'none') {
       for (const vis of this.areas.values()) {
         if (vis.room && vis.room.phase !== 'ready') continue;

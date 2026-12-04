@@ -9440,3 +9440,65 @@ html.is-replay #world {
   font-size: 12px;
   color: #9aa3b5;
 }
+
+/* Estilos do escritório (Configurações › Aparência › Estilo). Os painéis continuam escuros: muda o tom, o destaque,
+   os cantos e a letra. O "Original" é o bloco .ui-root lá em cima. */
+.ui-root[data-style='corporate'] {
+  --ui-bg: rgba(20, 26, 38, 0.9);
+  --ui-bg-solid: rgba(22, 29, 42, 0.98);
+  --ui-line: rgba(150, 170, 205, 0.16);
+  --ui-line-strong: rgba(150, 170, 205, 0.28);
+  --ui-accent: #8fb3e8;
+  --ui-accent-soft: rgba(143, 179, 232, 0.14);
+  --radius: 4px;
+  --radius-sm: 3px;
+}
+
+.ui-root[data-style='futuristic'] {
+  --ui-bg: rgba(9, 13, 26, 0.86);
+  --ui-bg-solid: rgba(10, 15, 30, 0.97);
+  --ui-bg-soft: rgba(47, 212, 230, 0.05);
+  --ui-bg-hover: rgba(47, 212, 230, 0.09);
+  --ui-line: rgba(47, 212, 230, 0.2);
+  --ui-line-strong: rgba(176, 108, 255, 0.4);
+  --ui-text: #e6f7ff;
+  --ui-muted: #93abc4;
+  --ui-faint: #8199b3;
+  --ui-accent: #2fd4e6;
+  --ui-accent-soft: rgba(47, 212, 230, 0.14);
+  --radius: 2px;
+  --radius-sm: 2px;
+}
+
+.ui-root[data-style='medieval'] {
+  --ui-bg: rgba(38, 27, 18, 0.88);
+  --ui-bg-solid: rgba(42, 30, 20, 0.98);
+  --ui-bg-soft: rgba(255, 220, 160, 0.04);
+  --ui-bg-hover: rgba(255, 220, 160, 0.08);
+  --ui-line: rgba(214, 178, 120, 0.18);
+  --ui-line-strong: rgba(214, 178, 120, 0.32);
+  --ui-text: #f3e6cf;
+  --ui-muted: #c2ab88;
+  --ui-faint: #b09a79;
+  --ui-accent: #e8b860;
+  --ui-accent-soft: rgba(232, 184, 96, 0.15);
+  --font-ui: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
+  --radius: 3px;
+  --radius-sm: 2px;
+}
+
+.ui-root[data-style='colorful'] {
+  --ui-bg: rgba(36, 22, 52, 0.86);
+  --ui-bg-solid: rgba(40, 24, 58, 0.97);
+  --ui-bg-soft: rgba(255, 122, 162, 0.05);
+  --ui-bg-hover: rgba(255, 181, 61, 0.09);
+  --ui-line: rgba(255, 160, 200, 0.18);
+  --ui-line-strong: rgba(255, 181, 61, 0.34);
+  --ui-text: #fff2f8;
+  --ui-muted: #d3b3cf;
+  --ui-faint: #c2a1c0;
+  --ui-accent: #ffb53d;
+  --ui-accent-soft: rgba(255, 181, 61, 0.15);
+  --radius: 16px;
+  --radius-sm: 11px;
+}

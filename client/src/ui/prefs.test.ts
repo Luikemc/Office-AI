@@ -60,8 +60,13 @@ describe('preferências', () => {
     expect(sanitizePrefs({ office: 'não' }).office).toBe(true);
   });
   it('extrai só as opções do mundo', () => {
-    expect(worldOptionsFrom({ ...DEFAULT_PREFS, daylight: 'day' })).toEqual({ showNames: true, bubbles: 'important', liveliness: 'normal', dayNight: false, daylight: 'day', theme: 'auto' });
+    expect(worldOptionsFrom({ ...DEFAULT_PREFS, daylight: 'day' })).toEqual({ showNames: true, bubbles: 'important', liveliness: 'normal', dayNight: false, daylight: 'day', theme: 'auto', style: 'classic' });
     expect(worldOptionsFrom({ ...DEFAULT_PREFS, daylight: 'night' })).toMatchObject({ dayNight: true, daylight: 'night' });
+  });
+  it('estilo: valida e cai no original', () => {
+    expect(DEFAULT_PREFS.style).toBe('classic');
+    expect(sanitizePrefs({ style: 'medieval' }).style).toBe('medieval');
+    expect(sanitizePrefs({ style: 'barroco' }).style).toBe('classic');
   });
   it('ciclo dia/noite: valida o modo e migra o interruptor antigo', () => {
     expect(DEFAULT_PREFS.daylight).toBe('auto');

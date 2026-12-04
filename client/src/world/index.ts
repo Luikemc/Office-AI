@@ -299,7 +299,7 @@ export function createWorld(canvas: HTMLCanvasElement, store: OfficeStore, o: Cr
         if (selection?.type === 'room' && !sim.rooms.has(selection.id)) setSelection(null);
         return;
       }
-      renderer.sync(seasonalThemeFor(options.theme, new Date()));
+      renderer.sync(seasonalThemeFor(options.theme, new Date()), options.style ?? 'classic');
       if (sim.building.cols !== lastCols) {
         lastCols = sim.building.cols;
         updateBounds();

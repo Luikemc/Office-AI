@@ -19,7 +19,13 @@ export interface WorldOptions {
   daylight?: DaylightMode;
   /** Tema visual: automático (segue o calendário; ver seasonalThemeFor), nenhum, Natal ou Halloween. */
   theme?: OfficeTheme;
+  /** (Opcional, aditivo) Estilo do escritório: original, corporativo, futurista, medieval ou colorido. */
+  style?: OfficeStyle;
 }
+
+/** Estilo visual do escritório (cores de piso, paredes, tapetes e móveis); combina com o tema sazonal. */
+export type OfficeStyle = 'classic' | 'corporate' | 'futuristic' | 'medieval' | 'colorful';
+export const OFFICE_STYLES: readonly OfficeStyle[] = ['classic', 'corporate', 'futuristic', 'medieval', 'colorful'];
 
 /** Tema que o renderer desenha: o escritório original ('none') ou um dos sazonais. */
 export type SeasonalTheme = 'none' | 'christmas' | 'halloween';
@@ -155,4 +161,5 @@ export const DEFAULT_WORLD_OPTIONS: WorldOptions = {
   followSelected: false,
   dayNight: true,
   theme: 'auto',
+  style: 'classic',
 };
